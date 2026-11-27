@@ -15,6 +15,7 @@ description: bulletinbored — minimal, extensible forum software with zero depe
 - 🔗 **SEO-Friendly URLs** — Clean URLs like `/thread/1-slug` and `/category/2-name` via rewrite rules.
 - 🛡️ **User Management** — Registration, profiles with avatars, roles, moderation, and notifications built in. Private messaging is available through plugins.
 - 🔐 **Centralized Authorization** — Role-based permissions with `AuthZ`, ownership-aware checks, and `can:*` middleware. No `is_admin()` bypasses.
+- 👁️ **Core Content Visibility** — `public`, `followers` and `private` thread/profile visibility enforced by the core for listings, search, profiles, thread views and downloads, with default-deny when no plugin supplies the follow graph.
 - 🌐 **Localization** — Multilingual support via JSON translation files (EN ships with the core; add more under `lang/`).
 - 🔄 **Auto Updates** — Update Manager with preflight checks, backup/restore, and GitHub Releases integration.
 - 🖥️ **Admin Panel** — Full dashboard: categories, users, moderation, settings, plugins, themes, catalog, updates.

@@ -34,6 +34,24 @@ $db->table('users')->where('id', 42)->update([
 $db->table('users')->where('status', 'banned')->delete();
 ```
 
+## Content visibility columns (1.2.0)
+
+The core schema now owns content visibility:
+
+- `threads.visibility` — `public`, `followers` or `private` (default `public`)
+- `users.profile_visibility` — `public`, `followers` or `private` (default `public`)
+
+Both are added by `migrations/20261127_add_visibility.php`. The migration is
+idempotent and backfills the columns from `social_threads.visibility` /
+`social_profiles.privacy` when the `socialbored` tables are present.
+
+The effective visibility of a social post (a thread with `category_id IS NULL`)
+is the more restrictive of the thread visibility and the author's profile
+visibility. Classic forum threads keep their own visibility. The core applies
+these rules to listings, search, category pages, profiles, thread views,
+uploads, watches and `/download/{id}`. When no plugin answers the follow graph,
+`followers` and `private` content stays hidden (default deny).
+
 ## Method Reference
 
 ### Query Building

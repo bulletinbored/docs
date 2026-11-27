@@ -127,7 +127,11 @@ $pluginManager->addHook('post_after_create', $callback, 15); // runs later
 
 **Permissions:** `permission_{name}` (dynamic, e.g. `permission_posts.edit`)
 
-**Users:** `user_registered`
+**Visibility:** `thread_followers_visibility_sql`, `thread_listing_audience_sql`, `thread_view_decision`, `profile_view_decision`
+
+**Notifications:** `notification_created`
+
+**Users:** `user_registered`, `user_after_delete`
 
 **Plugin lifecycle:** `plugin_installed`, `plugin_updating`, `plugin_updated`, `plugin_enabled`, `plugin_disabled`, `plugin_auto_disabled`, `plugin_uninstalling`, `plugin_uninstalled`, `plugin_load_failed`
 

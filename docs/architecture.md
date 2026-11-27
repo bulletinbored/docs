@@ -60,6 +60,7 @@ The application is still a single upload with **no Composer, no Docker, no build
 - `src/Helpers/Text.php` — text/content helpers (`escape()`, `validate_input()`, `clean_text()`, `time_ago()`, `compact_number()`, `excerpt()`, `marked_parse()`)
 - `src/Helpers/Avatar.php` — avatar rendering (`avatar_initial()`, `avatar_color()`, `render_avatar()`)
 - `src/Helpers/Data.php` — data fetching (`sidebar_categories()`, `forum_statistics()`, `thread_sort_options()`, `fetch_threads()`)
+- `src/Helpers/Visibility.php` — core content visibility (`bb_can_view_thread()`, `bb_can_view_profile()`, `bb_thread_visibility_condition()`, `bb_plugin_audience_sql()`)
 - `src/TrustedProxies.php` — trusted proxy detection for correct client IP behind reverse proxies
 - `src/session_setup.php` — session configuration and hardening
 - `src/Router.php` — `Bulletin\Router` — middleware-enabled request router with route groups, named parameters, middleware pipeline, `can:` permission middleware, and top-level `HttpException` catching.

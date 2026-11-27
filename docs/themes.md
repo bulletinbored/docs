@@ -20,7 +20,7 @@ Themes use `manifest.json` for metadata. `ThemeManager::parseThemeManifest()` re
 ```json
 {
     "name": "freshbored",
-    "version": "1.0.7",
+    "version": "1.2.0",
     "author": "mlzog",
     "description": "Default frontend theme for bulletinbored. Bootstrap 5 based, sidebar driven discussion layout.",
     "files": [
@@ -102,6 +102,19 @@ The catalog mixes themes developed by the bulletinbored team (**first-party**) a
 Even so, the bulletinbored team does **not** assume any responsibility for the code, security, or behavior of third-party themes. Installing one remains an act of trust in its author. If a theme is later found to be malicious, bulletinbored will remove it from the catalog as soon as it is reported by a user. Install and use them at your own risk.
 
 If you encounter a malicious or problematic theme, please report it on the official forum: **www.bulletinbored.net/forum**.
+
+## Social mode identity (`freshbored`)
+
+The `socialbored` plugin adds `social-mode` to the `<html>` element on social
+pages. `freshbored` defines the social design tokens (purple palette, larger
+radii, navbar glass effect and page background) inside an `html.social-mode`
+scope, so classic forum pages keep the normal freshbored look. The plugin still
+ships its own component styles (`assets/social.css`) for the feed, cards,
+composer and profiles.
+
+There is no separate `socialbored` theme to install: activating `freshbored` is
+enough. A third-party theme that maps the `--fb-*` custom properties will also
+inherit the social identity on social pages.
 
 ## Relationship with the Hook System
 

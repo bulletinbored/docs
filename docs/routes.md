@@ -34,6 +34,10 @@ run before the core routes are registered.
 | 7 | GET | `/search` | `handle_search()` | `index.php:130` |
 | 8 | GET | `/download/{id:\d+}` | `handle_download()` | `index.php:131` |
 
+These routes enforce core content visibility (`threads.visibility` and
+`users.profile_visibility`). `/download/{id}` requires both the thread status and
+the visibility check, and a plugin may veto public content (for example a block).
+
 ## 2. Auth (middleware: `guest`)
 
 | # | Method | Path | Handler | File |

@@ -175,11 +175,31 @@ Logged actions include: user create/update/delete/ban/unban/suspend/disconnect, 
 
 ## New Security Fixes
 
+### Core-Enforced Content Visibility (1.2.0)
+
+Content privacy no longer depends on an optional plugin being enabled:
+
+- `threads.visibility` and `users.profile_visibility` live in the core schema
+  (`public`, `followers`, `private`; default `public`).
+- The core applies them to `fetch_threads()` (home, categories, search),
+  `handle_profile()`, `handle_thread_view()`, uploads, watch/unwatch and
+  `/download/{id}`.
+- `followers` and `private` fail closed: if no plugin answers the visibility
+  hooks, the content is hidden. Disabling or uninstalling `socialbored` cannot
+  turn followers-only or private posts public.
+- For social posts (threads without a category) the author's profile visibility
+  is combined with the thread visibility; the more restrictive value wins.
+- Plugins can supply the follow graph (`thread_followers_visibility_sql`,
+  `thread_view_decision`, `profile_view_decision`) and extra audience filters
+  such as blocks and mutes (`thread_listing_audience_sql`).
+
 ### Attachment Access Control
 
 Attachments in hidden/pending threads are now protected:
 - Files stored in `uploads/private/` instead of `uploads/`
-- Download endpoint `/download/{id}` checks `can_view_thread()` before serving
+- Download endpoint `/download/{id}` checks `can_view_thread()` and
+  `bb_can_view_thread()` before serving (thread status + thread/profile
+  visibility, plus any plugin block veto)
 - `.htaccess` in `uploads/private/` denies all direct access (Apache)
 - `nginx.conf` uses `location ^~ /uploads/private/ { deny all; }` (Nginx)
 - Orphan uploads (no thread association) and non-viewable threads return `404` for all users

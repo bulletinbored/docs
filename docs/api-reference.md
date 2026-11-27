@@ -123,6 +123,27 @@ The fallback avatar is rendered as an inline `<svg>` (CSP-safe).
 | `thread_sort_options()` | `thread_sort_options(): array` |
 | `fetch_threads()` | `fetch_threads(array $opts = []): array` |
 
+### Content visibility — `src/Helpers/Visibility.php`
+
+| Function | Signature |
+|----------|-----------|
+| `bb_normalize_visibility()` | `bb_normalize_visibility(mixed $visibility): string` |
+| `bb_thread_visibility()` | `bb_thread_visibility(array $thread): string` |
+| `bb_profile_visibility()` | `bb_profile_visibility(?array $user): string` |
+| `bb_effective_thread_visibility()` | `bb_effective_thread_visibility(array $thread): string` |
+| `bb_thread_visibility_condition()` | `bb_thread_visibility_condition(string $alias = 't', ?int $viewerId = null, ?PluginManager $pm = null, ?string $authorAlias = 'u'): array` |
+| `bb_can_view_thread()` | `bb_can_view_thread(array $thread, ?int $viewerId = null, ?PluginManager $pm = null): bool` |
+| `bb_can_view_profile()` | `bb_can_view_profile(array $user, ?int $viewerId = null, ?PluginManager $pm = null): bool` |
+| `bb_plugin_audience_sql()` | `bb_plugin_audience_sql(string $alias = 't', ?int $viewerId = null, ?PluginManager $pm = null): ?array` |
+| `bb_profile_visibility_select()` | `bb_profile_visibility_select(string $alias = 'u', string $as = 'author_profile_visibility'): string` |
+
+`bb_thread_visibility_condition()` returns `['sql' => ..., 'params' => [...]]`
+with positional placeholders. The query must join `users` as the author alias so
+the profile visibility of social posts can be evaluated. `bb_can_view_thread()`
+allows the author and privileged moderators, allows `public`, denies `private`,
+and asks the plugin hooks for `followers`. If no plugin answers, `followers` and
+`private` stay hidden.
+
 ### Upload & files — `src/Helpers/Upload.php`
 
 | Function | Signature |
@@ -146,6 +167,11 @@ The fallback avatar is rendered as an inline `<svg>` (CSP-safe).
 all watchers (and emails them when `email_notifications` is enabled).
 `notify_mentioned_users()` creates in-app mention notifications and emails them;
 it skips the author and ignores addresses like `foo@bar`.
+
+`create_notification()` is the core notification adapter. Use it for new
+notifications instead of inserting into `notifications` directly; it emits the
+`notification_created` hook so plugins (bellbored, e-mail digests, push) can
+react without owning the notification model.
 
 ### Markdown — `src/markdown.php`
 
@@ -177,6 +203,10 @@ Hooks are registered on the `PluginManager` instance.
 |------|------|-------------|
 | `thread_not_found` | `applyHook` | Fallback content when a thread is not found. |
 | `thread_before_view` | `filter` | Filter thread data before display. |
+| `thread_followers_visibility_sql` | `filter` | Return `['sql' => ..., 'params' => [...]]` for the followers branch of listing queries. |
+| `thread_listing_audience_sql` | `filter` | Return `['sql' => ..., 'params' => [...]]` for block/mute filters in listings. |
+| `thread_view_decision` | `applyHook` | `$thread`, `$viewerId`, `$visibility`: return `true`/`false` to allow/deny. Used for followers and public block vetoes. |
+| `profile_view_decision` | `applyHook` | `$user`, `$viewerId`, `$privacy`: return `true`/`false` for followers-only profiles. |
 | `thread_posts_before_view` | `filter` | Filter the posts array before display. |
 | `thread_before_render` / `thread_after_render` | `runHook` | Around thread rendering. |
 | `thread_before_create` | `filter` | Filter data before thread creation. |
@@ -193,6 +223,8 @@ Hooks are registered on the `PluginManager` instance.
 | `auth_login_block` | `checkHook` | Veto login. |
 | `auth_after_login` / `auth_login_failed` | `runHook` | Login outcomes. |
 | `user_registered` | `runHook` | After registration. |
+| `user_after_delete` | `runHook` | `$userId`: after an admin deletes a user (plugins clean their own rows). |
+| `notification_created` | `runHook` | `$notificationId`, `$userId`, `$type`, `$title`, `$message`, `$link`: after `create_notification()` inserts a row. |
 | `render_content` | `applyHook` | Override content rendering (`src/markdown.php`). |
 | `permission_{name}` | `checkHook` | Dynamic permission checks. |
 

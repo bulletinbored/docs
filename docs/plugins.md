@@ -160,6 +160,19 @@ Plugins register callbacks via `$pluginManager->addHook('event', $callback, $pri
 | `footer_before_render` | action | — | Before footer render |
 | `render_content` | filter | `$text` | Post content rendering. Return HTML to override Markdown. |
 
+### Visibility & Audience Hooks
+
+| Event | Type | Arguments | When |
+|---|---|---|---|
+| `thread_followers_visibility_sql` | filter | `$context` (`alias`, `viewer_id`) | Return `['sql' => string, 'params' => array]` for the `followers` branch of listing queries. |
+| `thread_listing_audience_sql` | filter | `$context` (`alias`, `viewer_id`) | Return `['sql' => string, 'params' => array]` for block/mute filters in listings. |
+| `thread_view_decision` | apply | `$thread`, `$viewerId`, `$visibility` | Return `true`/`false` to allow/deny a single thread. `public` can be vetoed (blocks); `followers` must be explicitly allowed; `private` is never delegated. |
+| `profile_view_decision` | apply | `$user`, `$viewerId`, `$privacy` | Return `true`/`false` for followers-only profiles. |
+
+The SQL fragments use positional `?` placeholders and receive the thread table
+alias in `$context['alias']`. The core fails closed: if no plugin answers,
+`followers` and `private` content stays hidden.
+
 ### Auth & Permission Hooks
 
 | Event | Type | Arguments | When |
@@ -175,6 +188,8 @@ Plugins register callbacks via `$pluginManager->addHook('event', $callback, $pri
 | Event | Type | Arguments | When |
 |---|---|---|---|
 | `user_registered` | action | `$userId`, `$username` | After user registration |
+| `user_after_delete` | action | `$userId` | After an admin deletes a user. Plugins clean their own rows. |
+| `notification_created` | action | `$notificationId`, `$userId`, `$type`, `$title`, `$message`, `$link` | After `create_notification()` inserts a row. |
 
 ### CLI Hooks
 

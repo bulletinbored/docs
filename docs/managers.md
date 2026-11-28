@@ -269,10 +269,12 @@ Plugins and themes are checked against the repositories listed in `data/catalog.
 
 `getCatalog($forceRefresh = false, $ttl = 3600)` refreshes the local cache from `{update_mirror}/catalog.json` when the cache is missing or older than the TTL, and falls back to the local cache when the mirror is unreachable. `applyExtensionUpdate()` uses that refreshed catalog to resolve a repository, then falls back to the `repo` recorded in `data/installed.json` at install time. This lets updates work for an extension installed from a repository that is no longer in the catalog.
 
-Each catalog entry can carry two flags:
+Each catalog entry can carry these flags and metadata:
 
 - `official` (`true`/`false`) — whether the component is curated in the official catalog. In **catalog-only mode** (`$config['allow_catalog_only'] = true`) only `official: true` entries may be installed. 
-- `author_type` (`"first_party"` / `"third_party"`) — distinguishes plugins/themes developed by the bulletinbored team from community-developed ones that are still curated into the official catalog. It is purely descriptive: the catalog UI shows **"Developed by bulletinbored team"** / **"Developed by third party"** instead of a generic "official" label, and it does not affect the `official` install gate.
+- `author_type` (`"first_party"` / `"third_party"`) — distinguishes plugins/themes developed by the bulletinbored team from community-developed ones that are still curated into the official catalog. It is purely descriptive: the catalog UI shows a shield **Official** badge for first-party entries and a **Community** badge for third-party entries, and it does not affect the `official` install gate.
+- `category` — the grouping used by the admin catalog and the public mirror (`Content & Editing`, `Communication`, `Engagement & Social`, `SEO & Discovery`, `Performance & Maintenance`, `Security`, `Developer Tools`, `Themes`, `Core`). The admin catalog exposes these as clickable filters.
+- `tags` — optional free-form search hints shown on the catalog cards.
 
 ### GitHub token
 

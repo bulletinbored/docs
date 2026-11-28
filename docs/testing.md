@@ -24,6 +24,7 @@ php tests/run.php Markdown
 php tests/run.php PluginRouter
 php tests/run.php Registration
 php tests/run.php Installer
+php tests/run.php InstallerE2E
 php tests/run.php SecurityHardening
 php tests/run.php ContentCrud
 php tests/run.php E2eIntegration
@@ -38,24 +39,14 @@ php tests/run.php EndpointAuthorization
 php tests/run.php SessionSecurity
 php tests/run.php UploadSecurity
 
-# Verbose output
-php tests/run.php --verbose
-
-# List all registered tests
-php tests/run.php --list
-
-# Source coverage report (line coverage with Xdebug/PCOV, otherwise loaded files)
-php tests/run.php --coverage
-
-# Fail the run when overall line coverage is below 60%
-php tests/run.php --coverage --min-coverage=60
-
-# Fail the run when a critical area is below 70%
-php tests/run.php --coverage --min-area-coverage=70
-
-# Enable the HTTP integration tests explicitly (auto-enabled on non-Windows)
-BB_HTTP_TESTS=1 php tests/run.php BootstrapIntegration
 ```
+
+`InstallerE2E` calls the same `bb_install_schema()` used by `install3.php` and
+then runs all core migrations. SQLite is always exercised. The MySQL case runs
+when a server is reachable (default `127.0.0.1:3306`, user `root`, empty
+password); override it with `BB_TEST_MYSQL_HOST`, `BB_TEST_MYSQL_PORT`,
+`BB_TEST_MYSQL_USER` and `BB_TEST_MYSQL_PASS`. The test creates and drops its
+own temporary database, so it never touches the forum data.
 
 `--min-coverage=N` and `--min-area-coverage=N` also enable coverage. They use Xdebug or PCOV when available; without a coverage driver they print a warning instead of failing.
 
@@ -85,6 +76,7 @@ tests/
 ├── EndpointAuthorizationTest.php # HTTP endpoint authorization matrix
 ├── HelpersTest.php             # Helper module tests
 ├── InstallerTest.php           # Installation process tests
+├── InstallerE2ETest.php        # install3 schema bootstrap + migrations (SQLite/MySQL)
 ├── MarkdownTest.php            # Markdown security tests
 ├── MigrationRecoveryTest.php   # Interrupted migration recovery and retry policy
 ├── MigratorTest.php            # Migration engine tests
@@ -464,6 +456,7 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `EndpointAuthorizationTest.php` | 14 |
 | `HelpersTest.php` | 15 |
 | `InstallerTest.php` | 11 |
+| `InstallerE2ETest.php` | 2 |
 | `MarkdownTest.php` | 6 |
 | `MigrationRecoveryTest.php` | 7 |
 | `MigratorTest.php` | 7 |
@@ -473,7 +466,7 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `PackageInstallerAdversarialTest.php` | 5 |
 | `PluginManagerTest.php` | 14 |
 | `PluginRouterTest.php` | 4 |
-| `PluginThemeTest.php` | 22 |
+| `PluginThemeTest.php` | 23 |
 | `PrereleasePolicyTest.php` | 6 |
 | `RateLimitTest.php` | 5 |
 | `RawSqlPolicyTest.php` | 1 |

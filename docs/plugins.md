@@ -450,8 +450,8 @@ The core sends a strict CSP header with a per-request nonce. Any inline `<script
 </script>
 ```
 
-The nonce is available on every request via `csp_nonce()`. External script files loaded from `'self'` or the allowed CDN (`cdn.jsdelivr.net`) do not need the nonce. Embeds (YouTube, Twitter/X, Instagram, Facebook) are loaded in iframes and are
-restricted by the CSP `frame-src` allow-list, not by `script-src`.
+The nonce is available on every request via `csp_nonce()`. External script files loaded from `'self'` or the allowed CDN (`cdn.jsdelivr.net`) do not need the nonce. Embeds (YouTube, Vimeo, Twitter/X, Instagram, Facebook) are loaded in iframes and are
+restricted by the CSP `frame-src` allow-list, not by `script-src`. Direct external video URLs are governed by `media-src` (`'self'` plus HTTPS).
 
 Avoid inline event handlers (`onclick`, `onload`, ...); they are blocked by the CSP. Attach listeners from an external script or a nonce'd inline script instead.
 
@@ -569,7 +569,7 @@ Route handlers receive `$params` (array of matched route parameters) and should 
 
 ## Third-party plugins
 
-The catalog mixes plugins developed by the bulletinbored team (**first-party**) and plugins developed by community contributors (**third-party**). The catalog UI labels each one so you can tell them apart. Every catalog entry is **reviewed by the bulletinbored team before being added to the catalog**.
+The catalog mixes plugins developed by the bulletinbored team (**first-party**) and plugins developed by community contributors (**third-party**). The catalog UI marks first-party plugins with a shield **Official** badge and community plugins with a **Community** badge. Every catalog entry is **reviewed by the bulletinbored team before being added to the catalog**.
 
 Even so, the bulletinbored team does **not** assume any responsibility for the code, security, or behavior of third-party plugins. Installing one remains an act of trust in its author. If a plugin is later found to be malicious, bulletinbored will remove it from the catalog as soon as it is reported by a user. Install and use them at your own risk.
 

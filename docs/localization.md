@@ -15,7 +15,7 @@ The forum includes a basic translation system managed from the admin dashboard.
 
 The forum ships with English (`lang/en.json`). Additional languages can be added as `lang/<code>.json` and enabled in **Admin → Languages** (see `views/admin_langs.php`). When a key is missing at runtime, `t()` returns the key itself, so every key used in code must exist in `lang/en.json` (and preferably keep all locales in the `bulletinbored/langs` mirror in sync: `en`, `it`, `de`, `fr`, `es`).
 
-New strings in 1.3.0 include two-factor authentication (`totp_*`, `two_factor_*`), canonical URL settings (`app_url`, `base_path`), orphan-upload cleanup, progressive replies (`show_more_replies`), permission labels (`can_access_admin`, `can_manage_*`, …) and localized password-reset/verification e-mail text.
+New strings in 1.3.0 include two-factor authentication (`totp_*`, `two_factor_*`), canonical URL settings (`app_url`, `base_path`), orphan-upload cleanup, progressive replies (`show_more_replies`), permission labels (`can_access_admin`, `can_manage_*`, …) and localized password-reset/verification e-mail text. 1.3.1 adds recovery-code/replay/configuration strings (`totp_or_recovery_code`, `totp_recovery_codes_title`, `totp_recovery_codes_hint`, `totp_replayed`, `totp_configuration_error`) and the admin `app_url_missing_warning` notice, plus `regenerate_recovery_codes` and `totp_recovery_codes_regenerated`, the backup-management UI keys (`backup_*`, `type_core`, `type_database`, `no_backups`) and the `can_manage_backups` permission label.
 
 ## Translation File Format
 

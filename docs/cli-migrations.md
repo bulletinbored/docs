@@ -160,9 +160,10 @@ class MyMigration
 }
 ```
 
-Core migrations added in 1.3.0: `20261219_email_queue`, `20261219_enforce_sqlite_foreign_keys`,
+Core migrations added in 1.3.0 / 1.3.1: `20261219_email_queue`, `20261219_enforce_sqlite_foreign_keys`,
 `20261219_fulltext_search`, `20261219_moderation_permissions`,
-`20261219_performance_indexes`, `20261219_thread_flags`, `20261219_two_factor_auth`.
+`20261219_performance_indexes`, `20261219_thread_flags`, `20261219_two_factor_auth`,
+`20261220_email_queue_processing`, `20261220_two_factor_hardening`, `20261221_sqlite_sequence_floor`, `20261222_backups_permission`.
 
 ### Creating a Migration
 

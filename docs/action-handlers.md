@@ -4,7 +4,7 @@ description: Inventory of the core request handlers, their modules and the prote
 ---
 # Action Handlers
 
-**Updated:** 2026-12-19 (version 1.3.0)
+**Updated:** 2026-12-19 (version 1.3.1)
 
 Core request handlers live in `src/actions/`. The top-level dispatcher files
 (`posts.php`, `users.php`, `content.php`, `misc.php`, `admin.php`) are thin and
@@ -14,22 +14,22 @@ the router sends the response.
 
 | Module | Lines | Responsibility |
 |--------|-------|----------------|
-| `src/actions/admin.php` | ~136 | Admin dispatcher + dashboard. |
-| `src/actions/admin/settings.php` | ~197 | Site settings, canonical URL, SMTP, image upload. |
-| `src/actions/admin/moderation.php` | ~611 | Moderate, front-moderate, split, merge, copy, move, duplicate. |
+| `src/actions/admin.php` | ~140 | Admin dispatcher + dashboard. |
+| `src/actions/admin/settings.php` | ~205 | Site settings, canonical URL, SMTP, image upload. |
+| `src/actions/admin/moderation.php` | ~692 | Moderate, front-moderate, split, merge, copy, move, duplicate. |
 | `src/actions/admin/users.php` | ~368 | Roles, user CRUD, ban/unban/suspend, disconnect. |
 | `src/actions/admin/categories.php` | ~84 | Category CRUD and ordering. |
-| `src/actions/admin/langs.php` | ~209 | Language management. |
-| `src/actions/admin/plugins.php` | ~115 | Plugin management, safe-mode toggle. |
-| `src/actions/admin/themes.php` | ~80 | Theme management. |
+| `src/actions/admin/langs.php` | ~214 | Language management. |
+| `src/actions/admin/plugins.php` | ~120 | Plugin management, safe-mode toggle. |
+| `src/actions/admin/themes.php` | ~85 | Theme management. |
 | `src/actions/admin/catalog.php` | ~190 | Extension catalog (catalog-only via CatalogResolver, disk manifest version reconciliation). |
 | `src/actions/admin/updates.php` | ~188 | Core/extension updates. |
-| `src/actions/admin/diagnostics.php` | ~100 | System diagnostics, orphan-upload preview/cleanup. |
+| `src/actions/admin/diagnostics.php` | ~215 | System diagnostics, orphan-upload preview/cleanup, permission-gated backup management/download. |
 | `src/actions/posts.php` | ~42 | Posts dispatcher. |
-| `src/actions/posts-thread.php` | ~466 | Thread view, bounded nested replies, watch/unwatch, image upload. |
+| `src/actions/posts-thread.php` | ~489 | Thread view, bounded nested replies, watch/unwatch, image upload. |
 | `src/actions/posts-new.php` | ~96 | New thread creation. |
 | `src/actions/posts-edit.php` | ~461 | Reply, edit/delete post, edit/delete thread, attachment cleanup. |
-| `src/actions/users.php` | ~784 | Login (optional TOTP), register, verify, profile/2FA, password reset, logout-others. |
+| `src/actions/users.php` | ~805 | Login (optional TOTP), register, verify, profile/2FA, password reset, logout-others. |
 | `src/actions/content.php` | ~134 | Search (FTS with LIKE fallback), category view, download. |
 | `src/actions/misc.php` | ~44 | Markdown preview, mention autocomplete. |
 
@@ -54,13 +54,13 @@ the router sends the response.
 | Function | Signature |
 |----------|-----------|
 | `handle_login()` | `(string $method): Response` |
-| TOTP second factor | Optional `totp_code` POST field when `users.totp_enabled = 1` |
+| TOTP second factor | `totp_code` accepts a 6-digit TOTP (replay-protected per time step) or one-time recovery code when `users.totp_enabled = 1`; enabled without a secret fails closed |
 | `handle_register()` | `(string $method): Response` |
 | `handle_logout()` | `(): Response\|bool` |
 | `handle_logout_others_post()` | `(): Response\|bool` |
 | `handle_verify_email()` | `(): Response` |
 | `handle_profile()` | `(array $params = []): Response` |
-| `handle_edit_profile()` | `(string $method): Response` (also handles `totp_action=enable|disable` with password re-authentication and code confirmation) |
+| `handle_edit_profile()` | `(string $method): Response` (also handles `totp_action=enable|disable`: enable generates one-time recovery codes; disable requires password + current TOTP/recovery code and bumps other sessions) |
 | `handle_remove_avatar()` | `(string $method): Response` |
 | `handle_forgot_password()` | `(string $method): Response` |
 | `handle_reset_password()` | `(string $method): Response` |
@@ -114,11 +114,12 @@ rate-limit actions and windows are listed in
 | Upload image / edit profile / remove avatar | yes | auth | yes | self; 2FA changes require current password |
 | Watch / unwatch | yes | auth | yes | self |
 | Admin settings / user / category / plugin / theme / update actions | yes | admin | yes | `admin` middleware + handler `bb_require_permission()` (`settings.manage`, `users.*`, `roles.manage`, `categories.manage`, `plugins.manage`, `themes.manage`, `langs.manage`, etc.). Role changes require `roles.manage`, status changes `users.ban`, granting admin is admin-only. |
-| `/admin/moderate`, `/admin/front-moderate`, `/admin/split-thread`, `/admin/merge-thread` | yes | admin | yes | `admin` middleware + action permission (`threads.approve/delete/lock/sticky/move/copy/split/merge`) or `moderation.manage` |
-| `POST /moderate/{id}` | yes | auth | yes | `can:moderation.manage` or specific moderation permission (`index.php:244-246`) |
+| `/admin/moderate`, `/admin/front-moderate`, `/admin/split-thread`, `/admin/merge-thread` | yes | admin | yes | `admin` middleware + action permission (`threads.approve/delete/lock/sticky/move/copy/split/merge`); `moderation.manage` only gates legacy umbrella-only roles |
+| `POST /moderate/{id}` | yes | auth | yes | `can:moderation.manage` route gate + action-specific moderation permission (`index.php:244-246`) |
 | `POST /admin/diagnostics` (orphan cleanup) | yes | admin | yes | `admin` middleware + `settings.manage` |
+| `POST /admin/diagnostics` (delete/prune backups) and `GET /admin/diagnostics/backup-download` | yes | admin | yes | `admin` middleware + `backups.manage` |
 
-Moderation handlers (`split`, `merge`, `copy`, `move`, `delete`) preserve source threads, post IDs, nesting and attachments; merge selects the target by `target_thread_id` and rejects operations that widen visibility or expose hidden/pending threads. `bb_update_thread_flags()` updates independent `is_sticky`/`is_locked` flags while keeping legacy `status` in sync.
+Moderation handlers (`split`, `merge`, `copy`, `move`, `delete`) preserve source threads, post IDs, nesting and attachments; merge selects the target by `target_thread_id`, rejects operations that widen visibility or expose hidden/pending threads, and rejects merging restricted (private/followers-only) threads owned by different authors; split rejects restricted threads when the first selected comment has a different author and keeps hidden/pending opening comments restricted. `bb_update_thread_flags()` updates independent `is_sticky`/`is_locked` flags while keeping legacy `status` in sync; copy/split preserve both flags.
 
 ## History
 

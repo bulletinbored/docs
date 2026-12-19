@@ -207,6 +207,7 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   ├── AtomicFile.php     # Verified atomic writes for config and update metadata
 │   ├── ConfigManager.php  # Locked read-modify-write for config.json and JSON metadata
 │   ├── CatalogResolver.php # Server-side catalog/repository resolution and catalog-only policy
+│   ├── DatabaseBackup.php # Consistent verified DB backups (SQLite VACUUM INTO / PHP MySQL dump)
 │   ├── Totp.php           # Optional TOTP two-factor authentication
 │   ├── AdminAuth.php      # Database-backed administrator check for runtime endpoints
 │   ├── Version.php        # Version parsing, prerelease detection, constraint helpers
@@ -244,7 +245,7 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   │   ├── users.php      # login, register, profile, password reset
 │   │   ├── content.php    # categories, search, download
 │   │   └── misc.php       # markdown preview, mention autocomplete
-├── tests/                 # Zero-dependency test suite (500 registered tests, about 2,000 assertions)
+├── tests/                 # Zero-dependency test suite (509 registered tests, about 2,100 assertions)
 │   ├── harness.php        # Test + TestSuite classes (the engine)
 │   ├── run.php            # CLI runner
 │   ├── DbQueryTest.php    # Query builder tests
@@ -264,7 +265,7 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   ├── UpgradeCompatibilityTest.php # Upgrade path compatibility
 │   ├── PluginRouterTest.php # Plugin route/middleware registration tests
 │   ├── AdminSurfaceCoverageTest.php # Admin page handler/view execution coverage
-│   └── RegressionFixesTest.php # 1.3.0 moderation, privacy, FK, update and 2FA regression tests
+│   └── RegressionFixesTest.php # 1.3.0/1.3.1 moderation, privacy, FK, update, queue and 2FA regression tests
 ├── views/                 # Template files
 │   ├── header.php         # Shared frontend header/footer (loads theme CSS)
 │   ├── thread-clean.php   # Clean thread view using components

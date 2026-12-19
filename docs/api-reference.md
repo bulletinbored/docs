@@ -4,7 +4,7 @@ description: Public APIs available to plugins and themes — helpers, hooks, man
 ---
 # API Reference
 
-**Updated:** 2026-12-19 (version 1.3.0)
+**Updated:** 2026-12-19 (version 1.3.1)
 
 This page inventories the public APIs a plugin or theme may legitimately call.
 It is the basis for **Plugin API v1**. Function file paths are given without line
@@ -102,6 +102,8 @@ valid. `csrf_validate_request()` consumes the used token and rotates
 | `can_access_admin()` | `can_access_admin(): bool` (admin role or `admin.access`) |
 | `bb_require_permission()` | `bb_require_permission(string $permission, string $message = 'Not authorized'): void` |
 | `bb_can_moderate_categories()` | `bb_can_moderate_categories(int $userId): bool` |
+| `bb_verify_second_factor()` | `bb_verify_second_factor(PDO $pdo, array $user, string $code): array` (replay-protected TOTP or one-time recovery code; atomic consumption) |
+| `bb_bump_sessions_keep_current()` | `bb_bump_sessions_keep_current(PDO $pdo, int $userId): void` (bumps `session_version` and refreshes the current session) |
 | `can_post_in_category()` | `can_post_in_category(PDO $pdo, int $categoryId, int $userId): bool` (new threads and replies) |
 | `bb_thread_is_locked()` / `bb_thread_is_sticky()` | `bb_thread_is_locked(array $thread): bool` / `bb_thread_is_sticky(array $thread): bool` |
 | `bb_update_thread_flags()` | `bb_update_thread_flags(PDO $pdo, int $threadId, ?bool $locked = null, ?bool $sticky = null): void` |
@@ -192,9 +194,10 @@ profile-visibility read errors fail closed to `private`.
 | Function | Signature |
 |----------|-----------|
 | `send_email()` | `send_email($to, $subject, $body): bool` |
-| `queue_email()` | `queue_email($to, $subject, $body): bool` (inserts into `email_queue`; falls back to direct send if queue is unavailable) |
-| `process_email_queue()` | `process_email_queue(int $limit = 5): int` |
+| `queue_email()` | `queue_email($to, $subject, $body): bool` (inserts into `email_queue` and schedules post-response processing; falls back to direct send if queue is unavailable) |
+| `process_email_queue()` | `process_email_queue(int $limit = 5, ?callable $sender = null): int` (atomic `pending`→`processing` claims including `available_at` re-check, stale/exhausted max-attempt recovery to failed with cleared bodies, exponential backoff, deletes delivered rows, clears exhausted bodies; optional sender override for tests) |
 | `bb_schedule_email_queue_processing()` | `bb_schedule_email_queue_processing(int $limit = 5): void` (shutdown hook, uses `fastcgi_finish_request()` when available) |
+| `bb_maybe_process_email_queue_periodic()` | `bb_maybe_process_email_queue_periodic(int $limit = 5): void` (at most once per minute for leftovers; called from the request shutdown hook) |
 | `notify_thread_reply()` | `notify_thread_reply($thread, int $authorId, string $content): void` |
 | `notify_admin_new_user()` | `notify_admin_new_user($username, $email = ''): bool` |
 | `notify_mentioned_users()` | `notify_mentioned_users($pdo, $content, $threadId, $threadTitle, $authorName, int $authorId = 0): int` |
@@ -381,7 +384,8 @@ typed getters `string()`, `int()`, `bool()`, `email()` and `enum()`
 `applyCoreUpdate()` downloads the official release asset
 `bulletinbored-core.zip` plus `.sha256`, verifies the hash and package `VERSION`
 against the requested tag, and runs with an update lock, maintenance flag,
-database backup and post-copy verification. Raw tag source archives are not
+verified database backup and post-copy verification. If the database backup
+fails, the update aborts before copying files. Raw tag source archives are not
 used for automatic updates.
 
 `checkAll()` scopes catalog lookups by type + name, resolves each extension
@@ -411,10 +415,11 @@ Extension updates are **delegated** to the owning manager: `applyExtensionUpdate
 
 `migrate()` has a cheap fast path (`migrationsTableExists()` + `needsMigration()`)
 so current schemas skip lock and file scanning; when work is pending it takes a
-blocking lock, re-checks pending migrations, and creates a best-effort database
-backup in `data/backups/` before executing. A migration class may override
-`useTransaction(PDO $pdo): bool` (returning `false` for the SQLite table-rebuild
-migration, which manages `PRAGMA foreign_keys` and its own transaction).
+blocking lock, re-checks pending migrations, and creates a verified database
+backup in `data/backups/` (throws and refuses to migrate if backup fails). A
+migration class may override `useTransaction(PDO $pdo): bool` (returning
+`false` for the SQLite table-rebuild migration, which manages
+`PRAGMA foreign_keys`, its own transaction and `sqlite_sequence` counters).
 
 Recovery API (`lib/Migrator.php:320-359,459-505`):
 `getInterruptedMigrations()`, `isInterrupted(string $name)`,
@@ -548,13 +553,13 @@ Dependency-free RFC 6238 TOTP (SHA-1, 30 s step, 6 digits):
 | `generateSecret()` | `generateSecret(int $bytes = 20): string` |
 | `base32Encode()` / `base32Decode()` | `(string): string` |
 | `code()` | `code(string $secret, ?int $timestamp = null, int $period = 30, int $digits = 6): string` |
+| `verifyCode()` | `verifyCode(string $secret, string $code, int $window = 1, int $period = 30, ?int $now = null): ?int` (returns matched time step for replay protection) |
 | `verify()` | `verify(string $secret, string $code, int $window = 1, int $period = 30): bool` |
+| `generateRecoveryCodes()` | `generateRecoveryCodes(int $count = 8): array` (12 characters, 4-4-4 formatted) |
+| `normalizeRecoveryCode()` / `hashRecoveryCodes()` | `(string): string` / `(array $codes): array` (`password_hash()` for new codes; legacy SHA-256 hashes still verified) |
 | `provisioningUri()` | `provisioningUri(string $secret, string $account, string $issuer = 'bulletinbored'): string` |
 
-Users enable optional 2FA from **Edit profile** (`totp_action=enable|disable`
-with current-password confirmation). When `users.totp_enabled = 1`, login
-requires a valid `totp_code` (the `auth_after_login` hook fires only after both
-password and TOTP succeed).
+Users enable optional 2FA from **Edit profile** (`totp_action=enable|regenerate_recovery|disable` with current-password confirmation; disable also requires a current TOTP or recovery code). When `users.totp_enabled = 1`, login requires a valid `totp_code` or one-time recovery code (the `auth_after_login` hook fires only after both password and second factor succeed).
 
 ## 18. Changes in 1.3.0 relevant to plugin authors
 
@@ -572,10 +577,11 @@ password and TOTP succeed).
 - **Input:** `validate_input()`/`Request::sanitize()` no longer strip
   backslashes; stored Markdown/code is preserved verbatim.
 - **Permissions:** admin handlers enforce specific permissions beyond
-  `admin.access`; moderation handlers accept the action-specific permission or
-  `moderation.manage`. Custom roles previously relying on `admin.access` alone
-  must be granted the specific management permissions. Unknown middleware names
-  deny with `403`.
+  `admin.access`; moderation handlers require the action-specific permission,
+  with `moderation.manage` only acting as a gateway for legacy umbrella-only
+  roles (roles defining specific moderation permissions enforce each one).
+  Custom roles previously relying on `admin.access` alone must be granted the
+  specific management permissions. Unknown middleware names deny with `403`.
 - **Independent thread flags:** `threads.is_sticky`/`threads.is_locked` can be
   combined; use `bb_thread_is_locked()`, `bb_thread_is_sticky()` and
   `bb_update_thread_flags()` instead of checking `status` directly.
@@ -595,3 +601,28 @@ password and TOTP succeed).
   verified admin boots without loading plugins.
 - **Localization:** new English keys in `lang/en.json` are mirrored in the
   `bulletinbored/langs` repository across `en`, `it`, `de`, `fr` and `es`.
+
+
+## 19. DatabaseBackup (`lib/DatabaseBackup.php`)
+
+Consistent, verified database snapshots used before core updates and pending migrations:
+
+| Function | Signature |
+|----------|-----------|
+| `bb_backup_database()` | `bb_backup_database(?PDO $pdo, array $config, string $backupDir, string $prefix = 'db'): array` (`{ok, path, error, skipped}`) |
+| `bb_backup_database_sqlite()` | `bb_backup_database_sqlite(?PDO $pdo, array $config, string $backupDir, string $prefix): array` (uses `VACUUM INTO`, WAL-safe) |
+| `bb_backup_database_mysql()` | `bb_backup_database_mysql(PDO $pdo, string $backupDir, string $prefix, array $options = []): array` (mandatory consistent snapshot, byte-exact writes, tables/data/dependency-ordered views/triggers export, generated-column-safe INSERTs excluding only `VIRTUAL`/`STORED GENERATED` while preserving `DEFAULT_GENERATED` columns, non-transactional guard, verification footer; no shell dependency) |
+| `bb_backup_list_all()` / `bb_backup_usage()` | `bb_backup_list_all(string $backupDir): array` / `bb_backup_usage(string $backupDir): array` |
+| `bb_backup_find()` / `bb_backup_delete_entry()` | lookup by basename / delete one artifact (core directory + manifest or DB file) |
+| `bb_backup_prune()` | `bb_backup_prune(string $backupDir, int $keepCount = 5, int $keepDays = 30): array` (keeps newest complete backups per type plus recent ones) |
+
+A failed, short, empty or incomplete backup returns `ok: false` and aborts the caller; no partial backup file is left behind. A full backup→restore integration test runs in the MySQL/MariaDB CI matrix.
+
+## 20. Changes in 1.3.1
+
+- **Email queue:** `queue_email()` schedules processing automatically; `process_email_queue()` accepts an optional sender callback for tests, uses atomic claims/stale recovery/backoff, deletes delivered rows and clears exhausted bodies; `bb.php email-queue [limit]` provides optional cron processing.
+- **2FA:** `bb_verify_second_factor()` enforces TOTP replay protection or consumes a hashed one-time recovery code; disabling requires a current code; enable/disable bump `session_version`; login fails closed when enabled without a secret.
+- **Moderation:** merge rejects restricted threads with different owners; split rejects restricted threads whose first comment has another author and keeps hidden/pending opening comments restricted; copy/split preserve `is_sticky`/`is_locked`; specific moderation permissions are authoritative over `moderation.manage` for roles that define them.
+- **Database:** SQLite FK rebuild preserves `sqlite_sequence` and rolls back on index/trigger errors; verified backups are required before updates/migrations.
+- **Search/comments/UI:** `fetch_threads()` falls back to LIKE on FTS errors, short tokens or searches with `total === 0` (empty later pages do not trigger fallback); expanded nested replies advance with `reply_chunk` and the link hides at `nested_replies_max_chunks` (default 100); the admin header warns when no canonical `app_url`/`base_url` is configured.
+- **Also in 1.3.1:** email queue stale/exhausted max-attempt rows become failed with cleared bodies, the claim re-checks `available_at` and uses a per-message claim timestamp; 2FA recovery codes are 12 characters, stored with `password_hash()` (legacy SHA-256 still accepted) and can be regenerated via `totp_action=regenerate_recovery`; `20261221_sqlite_sequence_floor.php` raises lowered SQLite counters to `MAX(pk)`; MySQL backup exports dependency-ordered views, triggers and generated-column tables (preserving `DEFAULT_GENERATED` timestamp defaults and historical values), rejects non-transactional engines by default and is covered by a restore integration test; automatic DB/core backups use matching retention policies, and Admin → Diagnostics lists usage, downloads (core ZIP verified), deletes and prunes them under the dedicated `backups.manage` permission (`20261222_backups_permission.php`).

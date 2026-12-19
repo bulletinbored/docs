@@ -56,7 +56,7 @@ The visibility migration and runtime helpers are fail-closed: if an error occurs
 while reading or backfilling legacy privacy tables, the migration aborts and the
 read helpers deny access rather than falling back to `public`.
 
-## Schema changes in 1.3.0
+## Schema changes in 1.3.0 / 1.3.1
 
 - **SQLite foreign keys:** all core tables declare foreign keys matching the
   MySQL/MariaDB schema. Existing SQLite databases are rebuilt by
@@ -69,7 +69,12 @@ read helpers deny access rather than falling back to `public`.
 - **Email queue:** `email_queue` stores deferred messages (`pending`, `sent`,
   `failed`, attempts, last error) (`20261219_email_queue.php`).
 - **2FA:** `users.totp_secret` and `users.totp_enabled` support optional TOTP
-  authentication (`20261219_two_factor_auth.php`).
+  authentication (`20261219_two_factor_auth.php`); `20261220_two_factor_hardening.php`
+  adds `totp_last_used_step` (replay protection) and `totp_recovery_codes` (hashed one-time codes).
+- **Email queue hardening:** `20261220_email_queue_processing.php` adds `claimed_at`/`available_at`
+  for atomic claims and retry backoff, clears retained bodies from sent/failed rows, and
+  normalises stale max-attempt / exhausted rows to failed with cleared bodies during processing.
+- **SQLite sequences:** the FK rebuild preserves `sqlite_sequence` counters so deleted AUTOINCREMENT IDs are not reused; index/trigger recreation failures abort the migration. `20261221_sqlite_sequence_floor.php` raises any counter lowered by an already-applied 1.3.0 rebuild to at least `MAX(pk)` (pre-1.3.0 deleted counters require a backup).
 - **Performance:** composite indexes for threads, posts, notifications and
   uploads (`20261219_performance_indexes.php`).
 - **Full-text search:** SQLite FTS5 virtual table/triggers or MySQL FULLTEXT
@@ -77,6 +82,7 @@ read helpers deny access rather than falling back to `public`.
   index is unavailable.
 - **Moderation permission:** default admin/moderator roles receive
   `moderation.manage` (`20261219_moderation_permissions.php`).
+- **Backup permission:** `20261222_backups_permission.php` grants the dedicated `backups.manage` permission to the default admin role.
 - Attachment rows are removed together with their physical files when threads or
   posts are deleted; `bb_find_orphan_uploads()` / `bb_cleanup_orphan_uploads()`
   detect and remove stale private upload files.

@@ -92,7 +92,7 @@ tests/
 ├── RateLimitTest.php           # Rate limiting
 ├── RawSqlPolicyTest.php        # Raw SQL policy
 ├── RegistrationTest.php        # Registration & login tests
-├── RegressionFixesTest.php     # 1.3.0 moderation, privacy, FK rebuild, update checksum, TOTP, catalog-only, nested replies
+├── RegressionFixesTest.php     # 1.3.0/1.3.1 moderation, privacy, FK rebuild/sequences, updates, email queue, 2FA, backups, nested replies
 ├── ReleasePackageTest.php      # Release package contents
 ├── RendererTest.php            # Template engine tests
 ├── ResponseTest.php            # Response object + typed Request tests
@@ -438,7 +438,7 @@ function test_download_hidden_thread_guest_forbidden(): Test
 
 ## Test Count
 
-`php tests/run.php --list` currently reports **500 tests across 60 files** in this checkout. Run it to enumerate the registered tests and counts for your exact tree.
+`php tests/run.php --list` currently reports **509 tests across 60 files** in this checkout. Run it to enumerate the registered tests and counts for your exact tree.
 
 | File | Registered Tests |
 |---|---|
@@ -478,7 +478,7 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `RateLimitTest.php` | 5 |
 | `RawSqlPolicyTest.php` | 1 |
 | `RegistrationTest.php` | 16 |
-| `RegressionFixesTest.php` | 11 |
+| `RegressionFixesTest.php` | 20 |
 | `ReleasePackageTest.php` | 3 |
 | `RendererTest.php` | 4 |
 | `ResponseTest.php` | 9 |
@@ -502,7 +502,7 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `UploadSecurityTest.php` | 14 |
 | `VersionConsistencyTest.php` | 1 |
 | `VisibilityTest.php` | 5 |
-| **Total** | **500** |
+| **Total** | **509** |
 
 Each test runs multiple assertions, so the assertion count is larger and depends on the environment. The exact number of registered tests also depends on whether `DatabaseMatrixTest.php` runs once (SQLite only) or again per service database. Run `php tests/run.php --list` to enumerate the registered tests for your checkout.
 

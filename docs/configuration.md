@@ -39,7 +39,7 @@ Edit `config.json` to customize your installation.
     "hsts_include_subdomains": false,
     "cookie_secure": true,
     "email_notifications": true,
-    "version": "1.3.0",
+    "version": "1.3.1",
     "plugin_manifest": "/var/www/bulletinbored/data/plugins.json",
     "theme_manifest": "/var/www/bulletinbored/data/themes.json",
     "update_manifest": "/var/www/bulletinbored/data/updates.json",
@@ -117,11 +117,21 @@ to keep in-app notifications only (no e-mail). This does not affect
 registration/verification or password-reset e-mails.
 
 Outgoing notification/verification/reset e-mails are written to the
-`email_queue` table and delivered in small batches after the HTTP response
-(opportunistic processing, up to 5 messages per request, retried up to 5
-times). A request that generates a reply no longer blocks on SMTP for every
-watcher. Direct SMTP test messages from the admin panel still use `send_email()`
-synchronously.
+`email_queue` table. Every successful enqueue schedules post-response
+processing automatically (startup requests are not left waiting for an
+unrelated notification event), and a periodic opportunistic check runs at most
+once per minute for leftovers. Workers claim rows atomically
+(`pending` → `processing`) and re-check `available_at` in the claim UPDATE so
+backoff cannot be raced, so concurrent requests cannot send the same email
+twice; stale claims are recovered after 15 minutes, and stale workers that
+already consumed the fifth attempt become failed with their body cleared
+instead of remaining pending. Failed attempts use exponential backoff (30s, 60s,
+120s, 240s) and stop after 5 attempts. Delivered messages are deleted immediately
+(no password-reset/verification token remains in clear text), failed final
+payloads have their body cleared, and non-pending rows are purged after
+`email_queue_retention_days`. A `php bb.php email-queue [limit]` CLI command is
+available for optional cron use; direct SMTP test messages still use
+`send_email()` synchronously.
 
 ## Telemetry
 
@@ -213,8 +223,13 @@ Additional runtime tuning keys (not shown in the Settings form):
 | Key | Default when absent | Effect |
 |---|---|---|
 | `nested_replies_limit` | `30` | Maximum descendant replies loaded per root comment per page (a "Show more replies" link expands a branch). |
+| `nested_replies_max_chunks` | `100` | Maximum cumulative `reply_chunk` steps per branch; the link is hidden at the cap. |
 | `stats_cache_ttl` | `120` | Seconds for the forum statistics cache; `0` disables caching. Tests bypass the cache. |
 | `safe_mode` | `false` | Boot without loading plugins (also `data/.safe_mode` or `?safemode=1` for a verified admin). |
+| `email_queue_retention_days` | `7` | Days to keep failed/non-pending email-queue rows before purging them (delivered rows are deleted immediately). |
+| `backup_retention_count` | `5` | Newest complete core/database backups kept per type (also caps core update backups). |
+| `backup_retention_days` | `30` | Backups newer than this many days are kept even beyond the count limit. |
+| `backup_allow_non_transactional` | `false` | Allow MySQL/MariaDB backups when non-transactional tables (MyISAM, etc.) are present; default fails closed because a consistent snapshot is not possible. |
 
 ## Rate Limiting (Security Hardening)
 
@@ -287,7 +302,7 @@ Configure an update server if you want automatic update checking:
 
 If `update_server` points to a GitHub repository, the Update Manager uses the GitHub Releases API automatically and no additional server setup is required. GitHub's `/releases/latest` endpoint skips prereleases.
 
-Core updates download the official release asset `bulletinbored-core.zip` and its published `bulletinbored-core.zip.sha256` checksum, verify the SHA-256, and reject the update on a mismatch or missing checksum. While files are being replaced, a `data/.maintenance` flag makes other requests return `503` (an authenticated admin session may pass through), an exclusive update lock prevents concurrent updates, the database is backed up under `data/backups/`, the installation is checked before maintenance mode ends, and `VERSION` in the package must match the requested tag. The raw GitHub source archive of a tag is not used for automatic updates.
+Core updates download the official release asset `bulletinbored-core.zip` and its published `bulletinbored-core.zip.sha256` checksum, verify the SHA-256, and reject the update on a mismatch or missing checksum. While files are being replaced, a `data/.maintenance` flag makes other requests return `503` (an authenticated admin session may pass through), an exclusive update lock prevents concurrent updates, and the database is backed up under `data/backups/` before any file is touched: SQLite uses a consistent `VACUUM INTO` snapshot (WAL-safe) and MySQL/MariaDB use a PHP dump with mandatory consistent-snapshot transaction, byte-exact writes, tables/data/views/triggers export, dependency-ordered views, generated-column-safe INSERTs and a verified completion footer (no shell dependency); non-transactional engines fail closed unless `backup_allow_non_transactional` is enabled. If the backup fails, the update is aborted before modifying files. Automatic database/core backups are pruned by the same retention policy (`backup_retention_count`/`backup_retention_days`, including `UpdateBackup` core pruning), and **Admin → Diagnostics** shows space usage, lists backups, allows verified download (core backups as ZIP), deletion and manual pruning for users with `backups.manage`. A backup→restore integration test runs in the MySQL/MariaDB CI matrix. The installation is checked before maintenance mode ends, and `VERSION` in the package must match the requested tag. The raw GitHub source archive of a tag is not used for automatic updates. Pending migrations also take a verified pre-migration backup and abort if it cannot be created.
 
 Extension update checks only follow a trusted source: catalog entries are matched by **type and name** (a plugin and theme can share a name safely), repositories/releases are compared with the installed registry (`data/installed.json`) and mirror entries, and cached versions are keyed by repository. Custom/local themes and plugins (for example a theme based on `freshbored` with its own folder name) are never checked against official catalog or mirror versions and never offered an update. The bundled `freshbored` theme is shipped and updated with the core package, so it is not offered as a separate auto-update. The admin Catalog page reconciles the displayed installed version with each theme's `manifest.json` on disk so a stale `installed.json` version cannot show a false "Update available" badge.
 

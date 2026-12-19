@@ -21,7 +21,7 @@ description: bulletinbored — minimal, extensible forum software with zero depe
 - 🖥️ **Admin Panel** — Full dashboard: categories, users, moderation, settings, plugins, themes, catalog, updates.
 - 🔐 **Two-Factor Authentication** — Optional TOTP 2FA with authenticator apps, plus session versioning and hardened login throttling.
 - 📦 **Local Assets** — Bootstrap, Font Awesome and fonts ship with the core; no external CSS/font CDN is required.
-- 🧪 **Zero-dependency Testing** — 500 registered tests (about 2,000 assertions) covering auth, content, migrations, plugins, renderer, updates and security.
+- 🧪 **Zero-dependency Testing** — 509 registered tests (about 2,100 assertions) covering auth, content, migrations, plugins, renderer, updates, email queue, 2FA and security.
 
 ## Repository
 

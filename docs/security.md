@@ -153,7 +153,8 @@ Permissions use `resource.action` notation (e.g., `posts.edit`, `threads.delete`
 | `plugins.manage` | Plugin management |
 | `themes.manage` | Theme management |
 | `langs.manage` | Manage language files |
-| `moderation.manage` | Moderation gateway (accepted alongside specific `threads.*`/`posts.*` permissions) |
+| `moderation.manage` | Moderation gateway for roles with no specific moderation permissions; roles defining specific `threads.*`/`posts.*` permissions enforce each one individually |
+| `backups.manage` | List/download/delete/prune automatic core and database backups in Admin → Diagnostics (separate from `settings.manage`) |
 
 ## Admin Audit Log
 
@@ -173,9 +174,14 @@ the matching specific permission (`settings.manage`, `users.edit`,
 `categories.manage`, `plugins.manage`, `themes.manage`, `langs.manage`, and the
 moderation permissions). Editing a user's role requires `roles.manage`, changing
 status requires `users.ban`, and granting `admin` is restricted to existing
-administrators. Moderation handlers accept the action-specific permission
-(`threads.lock`, `threads.approve`, `threads.split`, …) or `moderation.manage`;
-the default moderator role receives `moderation.manage` via migration. Unknown
+administrators. Moderation handlers require the action-specific permission (`threads.lock`,
+`threads.approve`, `threads.split`, …). For roles that define specific
+moderation permissions, `moderation.manage` no longer bypasses removal of an
+individual permission; it only acts as a gateway for legacy umbrella-only
+roles. The default moderator role receives all specific permissions and
+`moderation.manage` via migration. Backup operations in Diagnostics (download,
+delete, prune) require the dedicated `backups.manage` permission; orphan-upload
+cleanup still requires `settings.manage`. Unknown
 router middleware denies by default instead of being skipped.
 
 ## Authentication Hardening
@@ -185,14 +191,19 @@ router middleware denies by default instead of being skipped.
 - **Account enumeration prevention**: Login errors are generic ("Invalid credentials") — they don't reveal whether the username exists.
 - **CSRF protection**: Tokens rotate on every successful validation via `csrf_validate_request()`. Use `csrf_validate_request()` in all POST handlers.
 - **Rate limiting**: Login uses combined IP+normalized-username buckets (5/15min) plus independent IP-only (20/15min) and account-only (10/15min) buckets; register (5/hr), forgot-password (5/hr) and reset-password (10/hr) are rate-limited per client IP. Auth actions fail-closed (denied) when a limit is exceeded.
-- **Two-factor authentication (optional):** Users can enable TOTP (`lib/Totp.php`, RFC 6238 SHA-1/30s/6 digits) from **Edit profile**; the secret is confirmed with a valid code and password re-authentication, and login requires a valid code when enabled. The login form includes an optional two-factor field. Disabling requires the current account password.
-- **Session hardening:** `session.use_strict_mode`, `session.use_only_cookies` and `session.cookie_httponly` are enabled before `session_start()`. `is_logged_in()` verifies the session against the database at least once per request and memoizes the verified identity for the rest of that request.
+- **Two-factor authentication (optional):** Users can enable TOTP (`lib/Totp.php`, RFC 6238 SHA-1/30s/6 digits) from **Edit profile**; the secret is confirmed with a valid code and password re-authentication, and login requires a valid code or one-time recovery code when enabled. Accepted codes cannot be replayed within the same time step, and 8 hashed recovery codes are shown once at enrollment. Disabling requires the current password plus a current TOTP/recovery code and invalidates other sessions.
+- **Session hardening:** `session.use_strict_mode`, `session.use_only_cookies` and `session.cookie_httponly` are enabled before `session_start()`. `is_logged_in()` verifies the session against the database at least once per request and memoizes the verified identity for the rest of that request. Enabling/disabling 2FA bumps `session_version` and refreshes the current session, signing out other devices.
 - **Uncaught exceptions are contained**: a global handler in `src/bootstrap.php` logs the error and returns a generic `500` (JSON for API/JSON requests) instead of a raw fatal error, so internal paths and messages are not disclosed when `display_errors` is enabled.
 
-## 1.3.0 Security and Privacy Fixes
+## 1.3.0 / 1.3.1 Security and Privacy Fixes
 
-- **Moderation can no longer lose or expose content.** Split keeps the source thread and opening post, preserves reply IDs/nesting/attachments; merge converts the source opening post into a reply, preserves IDs, transfers watchers/attachments, rejects merges that widen visibility or expose hidden/pending threads; copy duplicates attachments and visibility; moving a social post into a classic category folds the effective profile visibility into the thread first.
+- **Moderation can no longer lose or expose content.** Split keeps the source thread and opening post, preserves reply IDs/nesting/attachments; merge converts the source opening post into a reply, preserves IDs, transfers watchers/attachments, rejects merges that widen visibility or expose hidden/pending threads, and rejects merging restricted (private/followers-only) threads owned by different authors (their audiences differ). Split rejects restricted threads whose first selected comment belongs to a different author and keeps a hidden/pending opening comment at hidden/pending; copy/split preserve independent sticky/locked flags; moving a social post into a classic category folds the effective profile visibility into the thread first.
 - **Notifications are visibility-checked.** `notify_thread_reply()` and `notify_mentioned_users()` skip recipients who cannot view the thread; notifications are pruned when visibility/status narrows.
+- **Email queue privacy and concurrency.** Every enqueue schedules processing; workers atomically claim rows (`pending`→`processing`) with `available_at` re-checked in the claim UPDATE so backoff cannot be raced, recover stale claims (5-attempt stale/exhausted rows become failed with their body cleared instead of staying pending), apply exponential backoff on failures, delete delivered rows immediately (no reset/verification token retained in clear text), clear failed bodies at max attempts and purge non-pending rows by retention. A periodic post-response trigger and `php bb.php email-queue` cron command are available.
+- **Two-factor hardening.** Login blocks if 2FA is enabled without a secret; accepted TOTP time steps are recorded atomically to reject replays; eight 12-character one-time recovery codes are shown once, stored with `password_hash()` (legacy SHA-256 hashes remain verifiable) and consumed atomically; recovery codes can be regenerated without disabling 2FA using password + TOTP/recovery code (bumping sessions); disabling 2FA requires the current password plus a valid TOTP/recovery code; enabling/disabling bumps `session_version` to sign out other sessions.
+- **Guaranteed consistent backup.** SQLite uses `VACUUM INTO` (WAL-safe); MySQL/MariaDB use a PHP dump requiring a consistent snapshot, byte-exact writes, tables/data/dependency-ordered views/triggers export, generated-column-safe INSERTs (only `VIRTUAL`/`STORED GENERATED` columns are excluded; `DEFAULT_GENERATED` columns such as `DEFAULT CURRENT_TIMESTAMP` are exported to preserve historical dates) and a verified completion footer; non-transactional engines fail closed unless explicitly allowed. Backup failure aborts core updates and pending migrations instead of proceeding unprotected; restore is exercised by an integration test in the MySQL/MariaDB CI matrix. Automatic backups are pruned by configurable retention (`backup_retention_count`/`backup_retention_days`, applied consistently to core and database backups), and can be listed, downloaded (core backups as ZIP with `addFile()`/`close()` verification), deleted or manually pruned from Admin → Diagnostics by users with `backups.manage`.
+- **SQLite sequence preservation.** The FK rebuild captures and restores `sqlite_sequence` so deleted AUTOINCREMENT IDs are never reused; index/trigger recreation errors now abort and roll back the migration. `20261221_sqlite_sequence_floor.php` raises counters lowered by an already-applied 1.3.0 rebuild to at least the current max ID (pre-1.3.0 deleted counters cannot be recovered without a backup; the regression test now asserts the sequence value directly and the post-delete non-reuse case).
+- **Full-text resilience.** Full-text search falls back to `LIKE` on query errors, short tokens and searches with `total === 0` (an empty later page does not trigger fallback), so SQLite FTS5/MySQL FULLTEXT never break search compatibility. Expanded nested replies advance in bounded chunks and hide the link at `nested_replies_max_chunks` (default 100).
 - **Visibility is fail-closed.** The visibility backfill migration aborts on read errors instead of leaving `public` defaults, unknown legacy visibility values become `private`, and profile visibility read errors deny access.
 - **Attachment files are deleted with their rows**, and orphan private upload files can be previewed and removed from Diagnostics.
 - **Package updates** verify the official core release ZIP against its SHA-256, use maintenance mode, an update lock, pre-update database backup and post-copy verification; manifest checksums (`checksums`/`files_sha256`) are supported; repository installs no longer fall back to `main`/`master` when a requested tag is unavailable; catalog-only mode resolves repositories server-side through `CatalogResolver`. Update checks match catalog entries by type + name and skip local/custom extensions without a verified catalog or installed registry source, preventing false/official update prompts for custom themes (such as a theme derived from `freshbored`). Mirror versions are only used when their repository matches the installed/catalog repository, and cached versions are repository-scoped.

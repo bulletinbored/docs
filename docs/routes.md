@@ -4,7 +4,7 @@ description: Complete inventory of HTTP routes, handlers, middleware and plugin 
 ---
 # Route Map
 
-**Updated:** 2026-12-19 (version 1.3.0)
+**Updated:** 2026-12-19 (version 1.3.1)
 
 All core routes are registered in `index.php` and dispatched through
 `Bulletin\Router`. Core handlers live in `src/actions/`. Plugins may register

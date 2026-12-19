@@ -11,7 +11,10 @@ description: Understand the MVC structure, manager system, and directory layout.
 - **UpdateManager** — handles version tracking, update checks, and backup/recovery for core, plugins, and themes
 - **Migrator** — file-based database migrations with locking, transactional execution, batch rollbacks and interrupted-migration recovery (`migration_progress`, `getInterruptedMigrations()`, `recoverInterrupted()`, `forgetInterrupted()`, `isIdempotent()` retry policy)
 - **AuthZ** — centralized authorization service (role-based permissions, ownership checks, `can:permission` middleware)
-- **Telemetry** — anonymous, opt-out daily heartbeat used to count active installations (see [Configuration](configuration#telemetry))
+- **ConfigManager** — locked read-modify-write and atomic JSON persistence for `config.json` and metadata (`lib/ConfigManager.php`)
+- **CatalogResolver** — server-side resolution of catalog entries, repository URLs and catalog-only policy for extension installs (`lib/CatalogResolver.php`)
+- **Totp** — dependency-free RFC 6238 TOTP for optional two-factor authentication (`lib/Totp.php`)
+- **Telemetry** — anonymous, opt-in daily heartbeat used to count active installations; runs after the response (see [Configuration](configuration#telemetry))
 
 Most managers are instantiated in `index.php` (after the bootstrap) and are integrated into the routing layer and admin panel. The `Migrator` is instantiated in `src/setup.php` during database initialization and is also used by the CLI (`bb.php`).
 
@@ -52,21 +55,22 @@ The application is still a single upload with **no Composer, no Docker, no build
 - `src/Errors.php` — typed HTTP exceptions (`UnauthorizedException`, `ForbiddenException`, `NotFoundException`, `ValidationException`, `ConflictException`, `TooManyRequestsException`, `MethodNotAllowedException`)
 - `src/bootstrap.php` — install check, `config.json` load, i18n setup, PSR-4 autoloader (delegates to `TrustedProxies.php` and `session_setup.php`)
 - `src/helpers.php` — loads helper modules from `src/Helpers/` and remaining helpers (`base_url()`, `redirect()`)
-- `src/Helpers/Url.php` — URL generation (`url()`, `slugify()`, `current_route_action()`)
-- `src/Helpers/AuthHelpers.php` — auth helpers (`is_logged_in()`, `is_admin()`, `can_view_thread()`, `validate_password_strength()`). Permission checks go through the `AuthZ` service; the legacy `user_has_permission()` helper was removed in 0.9.0.
+- `src/Helpers/Url.php` — URL generation (`url()`, `bb_app_url()`, `bb_canonical_absolute_url()`, `slugify()`, `current_route_action()`)
+- `src/Helpers/AuthHelpers.php` — auth helpers (`is_logged_in()`, `is_admin()`, `can_access_admin()`, `bb_require_permission()`, `can_post_in_category()`, thread flag helpers, `validate_password_strength()`). Permission checks go through the `AuthZ` service; `is_logged_in()` validates once per request and caches the verified identity.
 - `src/Helpers/Upload.php` — upload validation (`validate_upload()`, `get_uploaded_images()`)
-- `src/Helpers/Mail.php` — email sending (`send_email()` via SMTP or PHP mail)
+- `src/Helpers/Mail.php` — email sending (`send_email()` via SMTP or PHP mail), persistent queue helpers (`queue_email()`, `process_email_queue()`)
+- `src/Helpers/Upload.php` — upload validation plus attachment cleanup/copy helpers used when posts/threads are deleted or copied
 - `src/Helpers/Notifications.php` — notification helpers (`notify_thread_reply()`, `notify_admin_new_user()`, `notify_mentioned_users()`, `create_notification()`)
 - `src/Helpers/Text.php` — text/content helpers (`escape()`, `validate_input()`, `clean_text()`, `time_ago()`, `compact_number()`, `excerpt()`, `marked_parse()`)
 - `src/Helpers/Avatar.php` — avatar rendering (`avatar_initial()`, `avatar_color()`, `render_avatar()`)
-- `src/Helpers/Data.php` — data fetching (`sidebar_categories()`, `forum_statistics()`, `thread_sort_options()`, `fetch_threads()`)
+- `src/Helpers/Data.php` — data fetching (`sidebar_categories()`, `forum_statistics()` with optional cache, `thread_sort_options()`, `fetch_threads()` with full-text search, `bb_search_condition()`)
 - `src/Helpers/Visibility.php` — core content visibility (`bb_can_view_thread()`, `bb_can_view_profile()`, `bb_thread_visibility_condition()`, `bb_plugin_audience_sql()`)
 - `src/TrustedProxies.php` — trusted proxy detection for correct client IP behind reverse proxies
 - `src/session_setup.php` — session configuration and hardening
 - `src/Router.php` — `Bulletin\Router` — middleware-enabled request router with route groups, named parameters, middleware pipeline, `can:` permission middleware, and top-level `HttpException` catching.
 - `src/Request.php` — `Bulletin\Request` — centralized input sanitization (get/post/input/has/raw) with typed getters (string/int/bool/email/enum).
 - `src/Renderer.php` — `Bulletin\Renderer` — micro template engine for clean view rendering.
-- `src/setup.php` — ensures directories exist and initialises the database (SQLite/MySQL schema, defaults).
+- `src/setup.php` — ensures directories exist and initialises the database through `Migrator` (fast path when the schema is current, blocking lock only when migrations are pending, pre-migration backup). `ALTER DATABASE` collation is handled by the installer, not on every request.
 - `src/actions/` — split action handlers:
    - `admin.php` — dispatcher that includes modular admin handlers:
      - `admin/settings.php` — site settings, SMTP, image upload
@@ -74,7 +78,7 @@ The application is still a single upload with **no Composer, no Docker, no build
      - `admin/users.php` — user management, roles, create/edit/delete
      - `admin/categories.php` — category CRUD and ordering
      - `admin/langs.php` — language management
-     - `admin/diagnostics.php` — system diagnostics
+     - `admin/diagnostics.php` — system diagnostics and orphan-upload cleanup
      - `admin/plugins.php` — plugin management
      - `admin/themes.php` — theme management
      - `admin/catalog.php` — extension catalog
@@ -201,10 +205,13 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   ├── UpdateFetcher.php  # HTTP requests, caching, remote version fetching
 │   ├── UpdateBackup.php   # Core backup and restore, recursive copy/delete, backup manifests
 │   ├── AtomicFile.php     # Verified atomic writes for config and update metadata
+│   ├── ConfigManager.php  # Locked read-modify-write for config.json and JSON metadata
+│   ├── CatalogResolver.php # Server-side catalog/repository resolution and catalog-only policy
+│   ├── Totp.php           # Optional TOTP two-factor authentication
 │   ├── AdminAuth.php      # Database-backed administrator check for runtime endpoints
 │   ├── Version.php        # Version parsing, prerelease detection, constraint helpers
 │   ├── AuthZ.php          # Authorization service (role-based permissions, ownership)
-│   ├── Telemetry.php      # Anonymous opt-out active-installation heartbeat
+│   └── Telemetry.php      # Anonymous opt-in active-installation heartbeat (post-response)
 │   └── repo_install.php   # Repository-based install/upgrade helpers
 ├── src/                   # Application core (no framework)
 │   ├── bootstrap.php      # install check, config, i18n, PSR-4 autoloader
@@ -219,7 +226,7 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   │   ├── Url.php        # URL generation, slugify, current_route_action
 │   │   ├── AuthHelpers.php # auth helpers, can_view_thread, validate_password_strength
 │   │   ├── Upload.php     # upload validation, get_uploaded_images
-│   │   ├── Mail.php       # send_email (SMTP + PHP mail)
+│   │   ├── Mail.php       # send_email (SMTP + PHP mail), persistent email queue
 │   │   ├── Notifications.php # notifications and admin alerts
 │   │   ├── Text.php       # escape, validate_input, time_ago, excerpt, marked_parse
 │   │   ├── Avatar.php     # avatar_initial, avatar_color, render_avatar
@@ -237,7 +244,7 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   │   ├── users.php      # login, register, profile, password reset
 │   │   ├── content.php    # categories, search, download
 │   │   └── misc.php       # markdown preview, mention autocomplete
-├── tests/                 # Zero-dependency test suite (517 tests total, about 470 core)
+├── tests/                 # Zero-dependency test suite (498 registered tests, about 2,000 assertions)
 │   ├── harness.php        # Test + TestSuite classes (the engine)
 │   ├── run.php            # CLI runner
 │   ├── DbQueryTest.php    # Query builder tests
@@ -255,7 +262,8 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   ├── PrereleasePolicyTest.php # Prerelease update policy
 │   ├── CoreZipUpdateTest.php # Core ZIP update pipeline
 │   ├── UpgradeCompatibilityTest.php # Upgrade path compatibility
-│   └── PluginRouterTest.php # Plugin route/middleware registration tests
+│   ├── PluginRouterTest.php # Plugin route/middleware registration tests
+│   └── RegressionFixesTest.php # 1.3.0 moderation, privacy, FK, update and 2FA regression tests
 ├── views/                 # Template files
 │   ├── header.php         # Shared frontend header/footer (loads theme CSS)
 │   ├── thread-clean.php   # Clean thread view using components
@@ -268,6 +276,7 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   └── freshbored/
 │       └── style.css      # Default theme styles
 ├── plugins/               # Plugin system
+├── assets/vendor/         # Bundled Bootstrap, Font Awesome, Sortable and webfonts (no CSS/font CDN)
 ├── uploads/               # File upload storage (auto-created)
 │   └── avatars/           # User avatar uploads
 ├── data/                  # SQLite database storage (auto-created)

@@ -59,6 +59,7 @@ Folder-based plugins use `manifest.json` with the following schema:
 | `events` | No | Array of event subscriptions (documentation only) |
 | `bootstrap` | No | Bootstrap filename (defaults to `<id>.php`) |
 | `files` | No | Array of files for integrity verification. When `plugin_verify_files` is enabled, files present but undeclared are rejected, and files declared but missing are rejected. Repo-only paths that GitHub source archives add automatically (`tests/`, `.github/`, `.gitignore`, `.gitattributes`, `composer.*`, `phpunit.xml*`, `.editorconfig`, `.travis.yml`) are ignored by the check and stripped from the deployed package, so you do not list them. |
+| `checksums` / `files_sha256` | No | Optional object mapping relative file paths to SHA-256 hex hashes. When present, every declared file hash must match the installed payload or the package is rejected. |
 
 Manifest validation at install/update checks the schema fields that `PluginManifest::validateManifest()` handles: `id`, `name`, `version`, `core`, `php`, `permissions` and `bootstrap`. It does not validate `dependencies`, `files`, `routes` or `events`. The package pipeline separately enforces a required `name` and `version`, the core and PHP constraints, and, when enabled, the `files` integrity list. A plugin with unmet dependencies is not rejected at install or update time: `checkDependencies()` runs when the plugin is enabled.
 
@@ -319,12 +320,13 @@ The installer automatically detects a single top-level folder and flattens it.
 
 ## Managing Plugins
 
-- **Install**: upload a ZIP or install from the catalog/repository. Both paths download into a staging directory and run the same validation — manifest plus core/PHP constraints and, when `plugin_verify_files` is enabled, the `files` integrity check — before the package is committed, so a plugin gets identical guarantees whether it came from a ZIP or a Git repository. Reinstalling over an existing plugin is treated as an update: it runs the same hooks and rolls back files plus the `installed.json` record on failure.
+- **Install**: upload a ZIP or install from the catalog/repository. Both paths download into a staging directory and run the same validation — manifest plus core/PHP constraints, optional `checksums`/`files_sha256` verification and, when `plugin_verify_files` is enabled, the `files` integrity check — before the package is committed, so a plugin gets identical guarantees whether it came from a ZIP or a Git repository. Catalog install paths resolve the repository and catalog-only policy server-side through `CatalogResolver`; a requested tag is never replaced by `main`/`master` if the tag archive is unavailable. Reinstalling over an existing plugin is treated as an update: it runs the same hooks and rolls back files plus the `installed.json` record on failure.
 - **Update**: the Update Manager can apply new versions as ZIP packages. It delegates to `PluginManager::updateFromZip()`, so the manual admin action and **"Update All"** run the exact same pipeline: the old folder is moved aside as a backup, the new ZIP is extracted and verified, lifecycle hooks (`plugin_updated`, `<key>_on_update()`) run, and the backup is removed only on success. On any failure the backup and the previous `installed.json` record are restored and the original is left untouched.
 - **Enable / Disable**: `enable()` checks dependencies before activating. `disable()` cascades transitively to all plugins that depend on the disabled one (each is marked with `auto_disabled_by`).
 - **Auto-cascade is one-way**: if `A → B → C` and you disable `C`, both `A` and `B` are auto-disabled. Re-enabling `C` does **not** automatically re-enable `A` or `B`. Use `enableWithDeps($name)` to walk the dependency chain back up — each plugin is enabled only if its own dependencies are satisfied.
 - **Uninstall**: disables the plugin, runs the uninstall lifecycle (see below), removes the installed folder, and clears metadata from `data/plugins.json` and `data/installed.json`.
 - **Recovery**: if a plugin fails to load at boot, it is automatically disabled. Use `getFailedPlugins()` to list them and `recoverPlugin()` to disable them manually.
+- **Safe mode**: enable **Admin → Plugins → Enable plugin recovery mode** (or create `data/.safe_mode`, or visit with `?safemode=1` as a verified admin) to boot the admin panel without loading any plugin, then disable or remove the faulty plugin. The recovery flag is toggled from the Plugins page and a warning banner is shown while active (`bb_plugin_safe_mode_enabled()`).
 
 ## Plugin Lifecycle
 
@@ -450,7 +452,7 @@ The core sends a strict CSP header with a per-request nonce. Any inline `<script
 </script>
 ```
 
-The nonce is available on every request via `csp_nonce()`. External script files loaded from `'self'` or the allowed CDN (`cdn.jsdelivr.net`) do not need the nonce. Embeds (YouTube, Vimeo, Twitter/X, Instagram, Facebook) are loaded in iframes and are
+The nonce is available on every request via `csp_nonce()`. External script files loaded from `'self'` do not need the nonce. Core frontend assets (Bootstrap, Font Awesome, Sortable and webfonts) are vendored under `assets/vendor/`; the CSP restricts `style-src` to `'self'` + nonce and `font-src` to `'self' data:`, with no CSS/font CDN allow-list. Embeds (YouTube, Vimeo, Twitter/X, Instagram, Facebook) are loaded in iframes and are
 restricted by the CSP `frame-src` allow-list, not by `script-src`. Direct external video URLs are governed by `media-src` (`'self'` plus HTTPS).
 
 Avoid inline event handlers (`onclick`, `onload`, ...); they are blocked by the CSP. Attach listeners from an external script or a nonce'd inline script instead.
@@ -470,7 +472,7 @@ The plugin system is split across the `PluginManager` facade, four cohesive trai
 | `PackageInstaller` | `lib/PackageInstaller.php` | ZIP extraction, file verification, atomic install |
 | `repo_install` | `lib/repo_install.php` | Repository package download helpers used by install-from-repo |
 
-`PluginManager` composes the four traits, delegates filesystem operations to `PluginDiscovery`, installation to `PackageInstaller` and repository downloads to `lib/repo_install.php`. Repository archives are stripped of repo-only paths (`.git/`, `.github/`, `tests/`, `.gitignore`, `.gitattributes`, `.editorconfig`, `composer.json`/`composer.lock`, `phpunit.xml*`, `.travis.yml`) before deployment.
+`PluginManager` composes the four traits, delegates filesystem operations to `PluginDiscovery`, installation to `PackageInstaller` and repository downloads to `lib/repo_install.php`. Repository archives are stripped of repo-only paths (`.git/`, `.github/`, `tests/`, `.gitignore`, `.gitattributes`, `.editorconfig`, `composer.json`/`composer.lock`, `phpunit.xml*`, `.travis.yml`) before deployment. Extensions are discovered/loaded only when safe mode is off (`data/.safe_mode`, `"safe_mode": true`, or `?safemode=1` as a verified admin).
 
 ## Plugin Manager API
 

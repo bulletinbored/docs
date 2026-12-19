@@ -15,7 +15,7 @@ Create themes as subdirectories in `themes/` with a `style.css` file and an opti
 
 ## Theme Metadata
 
-Themes use `manifest.json` for metadata. `ThemeManager::parseThemeManifest()` reads `manifest.json` only; metadata comments in `style.css` are not parsed.
+Themes use `manifest.json` for metadata. `ThemeManager::parseThemeManifest()` reads `manifest.json` only; metadata comments in `style.css` are not parsed. A manifest may include an optional `checksums` (or `files_sha256`) object mapping relative paths to SHA-256 hashes; when present, package verification rejects any mismatching file.
 
 ```json
 {
@@ -91,8 +91,10 @@ themes/
 When installing a theme from a ZIP (via admin panel or catalog), the installer can verify that the extracted files match the `files` list declared in the theme's `manifest.json`. This prevents installation of tampered packages.
 
 - **Enabled by default** (`"theme_verify_files": true` in `config.json`)
-- **Disabled** by setting `"theme_verify_files": false`
+- **Disabled** by setting `"theme_verify_files": false` (or `0`/`"0"`; boolean values are normalized consistently)
 - Themes without a `files` key in `manifest.json` are skipped by the check
+- Optional `checksums`/`files_sha256` entries in `manifest.json` are always verified when present
+- Catalog installation paths resolve the repository and `allow_catalog_only` server-side via `CatalogResolver`
 - To disable: set `"theme_verify_files": false` and restart the forum
 
 ## Third-party themes

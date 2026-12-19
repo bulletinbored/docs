@@ -54,6 +54,7 @@ The `admin` middleware and `can:permission` middleware in `src/Router.php` both 
 | `plugins.manage` | Plugin management |
 | `themes.manage` | Theme management |
 | `langs.manage` | Language file management |
+| `moderation.manage` | Moderation gateway permission (default moderator/admin roles receive it via migration; specific `threads.*`/`posts.*` permissions are also accepted by moderation handlers) |
 
 ## Plugin Manager (`admin_plugins`)
 
@@ -73,8 +74,9 @@ The Plugin Manager lists all discovered plugins, shows their metadata (name, ver
    }
   ```
 - Plugin state is stored in `data/plugins.json`
-- Install plugins by uploading a single ZIP package that contains a plugin folder with `manifest.json` and its bootstrap. Admin uploads and catalog/repository installs use the same package/manifest pipeline; a ZIP is not treated as a collection of loose PHP files.
+- Install plugins by uploading a single ZIP package that contains a plugin folder with `manifest.json` and its bootstrap. Admin uploads and catalog/repository installs use the same package/manifest pipeline; a ZIP is not treated as a collection of loose PHP files. Catalog installs resolve repository URLs and `allow_catalog_only` server-side via `CatalogResolver`; manifest `checksums`/`files_sha256` entries are verified when present.
 - Delete plugins directly from the dashboard
+- **Recovery mode:** toggle **Enable plugin recovery mode** on the Plugins page (writes `data/.safe_mode`), set `"safe_mode": true`, or visit `?safemode=1` as a verified admin to boot the admin panel without loading any plugin and disable the faulty one. A warning banner is shown while safe mode is active.
 
 ## Hook System
 
@@ -181,8 +183,11 @@ The update system is split across four classes:
 | `UpdateFetcher` | `lib/UpdateFetcher.php` | HTTP requests, caching, remote version fetching |
 | `UpdateBackup` | `lib/UpdateBackup.php` | Core backup/restore, recursive copy/delete, backup manifests |
 | `AtomicFile` | `lib/AtomicFile.php` | Verified atomic writes for `data/updates.json`, `VERSION` and `config.json` |
+| `ConfigManager` | `lib/ConfigManager.php` | Locked read-modify-write and atomic JSON persistence for configuration and metadata |
 
-`UpdateManager` delegates HTTP/cache operations to `UpdateFetcher`, backup operations to `UpdateBackup` and metadata writes to `AtomicFile`.
+`UpdateManager` delegates HTTP/cache operations to `UpdateFetcher`, backup operations to `UpdateBackup` and metadata writes to `AtomicFile`. Admin configuration writes go through `ConfigManager::update()`/`save()`/`writeJson()`.
+
+Extension installation paths (catalog, plugin/theme admin pages and `api/install.php`) resolve entries through `lib/CatalogResolver.php`. The resolver looks up the repository server-side in the verified catalog, enforces `allow_catalog_only` (`official: true` and not `third_party`), validates tags and never trusts a client-supplied repository URL when a catalog match exists.
 
 ### API
 
@@ -239,7 +244,7 @@ Backup integrity rules:
 
 ### Atomic metadata writes
 
-`UpdateManager` writes `data/updates.json`, `VERSION` and `config.json` through `lib/AtomicFile.php`. The content goes to a temporary file in the same directory, the exact byte count and (for JSON) the encoded content are verified, and only then is the target replaced with `rename()`. A failed write leaves the previous file untouched; credential-bearing `config.json` defaults to mode `0600`. This is why a core update can report a metadata failure instead of claiming success after a short write.
+`UpdateManager` writes `data/updates.json`, `VERSION` and `config.json` through `lib/AtomicFile.php`; admin handlers write configuration and extension metadata through `ConfigManager` (which uses `AtomicFile` plus an exclusive lock held across the complete read-modify-write cycle). The content goes to a temporary file in the same directory, the exact byte count and (for JSON) the encoded content are verified, and only then is the target replaced with `rename()`. A failed write leaves the previous file untouched and is reported to the administrator; credential-bearing `config.json` defaults to mode `0600`.
 
 ### Version tracking
 
@@ -257,10 +262,11 @@ If `update_server` points to a GitHub repository, the Update Manager uses the Gi
 
 A core update runs the same safety pipeline for both the GitHub download and a manually uploaded core ZIP:
 
+0. **Verified download (automatic updates)**: `applyCoreUpdate()` downloads the official release asset `bulletinbored-core.zip` and `bulletinbored-core.zip.sha256` from the GitHub release, requires both, verifies SHA-256 with `hash_equals()`, and checks that the package `VERSION` matches the requested tag. The raw source archive of a tag is not used.
 1. **Preflight**: checks PHP 8.1+, free disk space, root writability and `config.json` writability (`preflight()`).
-2. **Verified backup**: `UpdateBackup::backupCore()` copies the installation (excluding `data`, `plugins`, `themes`, `uploads`, `vendor`, `config.json`, `config.php`) into `data/backups/core_*`. A backup is only valid when it completes: a JSON manifest next to the directory records `complete: true` and the entries it contains. A failed or short write removes the partial backup and its manifest instead of leaving a half backup behind.
+2. **Verified backup**: `UpdateBackup::backupCore()` copies the installation (excluding `data`, `plugins`, `themes`, `uploads`, `vendor`, `config.json`, `config.php`) into `data/backups/core_*`. A backup is only valid when it completes: a JSON manifest next to the directory records `complete: true` and the entries it contains. A failed or short write removes the partial backup and its manifest instead of leaving a half backup behind. Before replacing files, the updater also acquires an exclusive update lock (`data/.update.lock`), writes a maintenance flag (`data/.maintenance`) so concurrent requests receive `503`, and takes a best-effort database backup in `data/backups/` (SQLite copy or `mysqldump` when available). Migrations also create a pre-migration database backup when pending work is found.
 3. **Copy or extract**: the package is copied over the installation. Any failure during the copy or the nested-directory flattening restores the backup before reporting failure.
-4. **Metadata finalization**: the new version is written to `data/updates.json`, `VERSION` and `config.json` (or the legacy `config.php`) through atomic writes. The update is reported as successful only when every metadata write verifies; otherwise the failure is logged with the exact step.
+4. **Metadata finalization and verification**: the new version is written to `data/updates.json`, `VERSION` and `config.json` (or the legacy `config.php`) through atomic writes. The update is reported as successful only when every metadata write verifies and the post-copy check finds `index.php` and `VERSION`; otherwise the failure is logged with the exact step. The maintenance flag and lock are always released in a `finally` block.
 5. **Installer cleanup**: `install.php`, `install2.php` and `install3.php` are removed after a core update. `api/install.php` is deliberately kept: it is the runtime admin endpoint used to install plugins and themes from the catalog, protected by a database-backed administrator check.
 
 ### Plugin and theme updates
@@ -300,7 +306,7 @@ If `update_server` is not a GitHub URL, the Update Manager falls back to fetchin
 
 - Core updates are downloaded automatically from GitHub releases or uploaded as a ZIP, then installed through the preflight, verified-backup, copy, rollback and metadata-finalization pipeline described above. Both routes share `completeCoreUpdate()` and `finalizeCoreUpdate()`.
 - Plugin and theme updates can be downloaded automatically from GitHub if a `repo` URL is defined in `catalog.json`.
-- Installing an extension from a repository (catalog or `installFromRepo()`) uses the same pipeline as a ZIP install: the package is downloaded into a staging directory and validated (manifest plus core/PHP constraints and, when enabled, the `files` integrity list) before the existing directory is moved aside and the staged package swapped in. Reinstalling over an existing plugin also runs `plugin_updated` / `on_update` and rolls back files plus the `installed.json` record on failure.
+- Installing an extension from a repository (catalog or `installFromRepo()`) uses the same pipeline as a ZIP install: the package is downloaded into a staging directory and validated (manifest plus core/PHP constraints, optional `checksums`/`files_sha256` hashes, and, when enabled, the `files` integrity list) before the existing directory is moved aside and the staged package swapped in. Reinstalling over an existing plugin also runs `plugin_updated` / `on_update` and rolls back files plus the `installed.json` record on failure. When a specific tag is requested, repository download helpers no longer fall back to `main`/`master` if the tag archive is unavailable.
 - ZIP upload via the admin panel is supported for plugin/theme updates.
 - After a successful update, the version recorded in `data/updates.json` is read from the updated package's `manifest.json`; the package files themselves are not rewritten.
 

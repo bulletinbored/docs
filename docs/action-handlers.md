@@ -4,7 +4,7 @@ description: Inventory of the core request handlers, their modules and the prote
 ---
 # Action Handlers
 
-**Updated:** 2026-11-18 (version 1.0.0)
+**Updated:** 2026-12-19 (version 1.3.0)
 
 Core request handlers live in `src/actions/`. The top-level dispatcher files
 (`posts.php`, `users.php`, `content.php`, `misc.php`, `admin.php`) are thin and
@@ -14,24 +14,24 @@ the router sends the response.
 
 | Module | Lines | Responsibility |
 |--------|-------|----------------|
-| `src/actions/admin.php` | ~124 | Admin dispatcher + dashboard. |
-| `src/actions/admin/settings.php` | ~147 | Site settings, SMTP, image upload. |
-| `src/actions/admin/moderation.php` | ~225 | Moderate, front-moderate, split, merge. |
-| `src/actions/admin/users.php` | ~269 | Roles, user CRUD, ban/unban/suspend, disconnect. |
-| `src/actions/admin/categories.php` | ~75 | Category CRUD and ordering. |
-| `src/actions/admin/langs.php` | ~190 | Language management. |
-| `src/actions/admin/plugins.php` | ~96 | Plugin management. |
-| `src/actions/admin/themes.php` | ~85 | Theme management. |
-| `src/actions/admin/catalog.php` | ~127 | Extension catalog. |
-| `src/actions/admin/updates.php` | ~168 | Core/extension updates. |
-| `src/actions/admin/diagnostics.php` | ~74 | System diagnostics (install requirements + PHP settings). |
-| `src/actions/posts.php` | ~39 | Posts dispatcher. |
-| `src/actions/posts-thread.php` | ~239 | Thread view, watch/unwatch, image upload. |
-| `src/actions/posts-new.php` | ~89 | New thread creation. |
-| `src/actions/posts-edit.php` | ~284 | Reply, edit/delete post, edit/delete thread. |
-| `src/actions/users.php` | ~542 | Login, register, verify, profile, password reset, logout-others. |
-| `src/actions/content.php` | ~101 | Search, category view, download. |
-| `src/actions/misc.php` | ~41 | Markdown preview, mention autocomplete. |
+| `src/actions/admin.php` | ~136 | Admin dispatcher + dashboard. |
+| `src/actions/admin/settings.php` | ~197 | Site settings, canonical URL, SMTP, image upload. |
+| `src/actions/admin/moderation.php` | ~611 | Moderate, front-moderate, split, merge, copy, move, duplicate. |
+| `src/actions/admin/users.php` | ~368 | Roles, user CRUD, ban/unban/suspend, disconnect. |
+| `src/actions/admin/categories.php` | ~84 | Category CRUD and ordering. |
+| `src/actions/admin/langs.php` | ~209 | Language management. |
+| `src/actions/admin/plugins.php` | ~114 | Plugin management, safe-mode toggle. |
+| `src/actions/admin/themes.php` | ~79 | Theme management. |
+| `src/actions/admin/catalog.php` | ~175 | Extension catalog (catalog-only via CatalogResolver). |
+| `src/actions/admin/updates.php` | ~188 | Core/extension updates. |
+| `src/actions/admin/diagnostics.php` | ~100 | System diagnostics, orphan-upload preview/cleanup. |
+| `src/actions/posts.php` | ~42 | Posts dispatcher. |
+| `src/actions/posts-thread.php` | ~466 | Thread view, bounded nested replies, watch/unwatch, image upload. |
+| `src/actions/posts-new.php` | ~96 | New thread creation. |
+| `src/actions/posts-edit.php` | ~461 | Reply, edit/delete post, edit/delete thread, attachment cleanup. |
+| `src/actions/users.php` | ~784 | Login (optional TOTP), register, verify, profile/2FA, password reset, logout-others. |
+| `src/actions/content.php` | ~134 | Search (FTS with LIKE fallback), category view, download. |
+| `src/actions/misc.php` | ~44 | Markdown preview, mention autocomplete. |
 
 ## Handler inventory
 
@@ -54,12 +54,13 @@ the router sends the response.
 | Function | Signature |
 |----------|-----------|
 | `handle_login()` | `(string $method): Response` |
+| TOTP second factor | Optional `totp_code` POST field when `users.totp_enabled = 1` |
 | `handle_register()` | `(string $method): Response` |
 | `handle_logout()` | `(): Response\|bool` |
 | `handle_logout_others_post()` | `(): Response\|bool` |
 | `handle_verify_email()` | `(): Response` |
 | `handle_profile()` | `(array $params = []): Response` |
-| `handle_edit_profile()` | `(string $method): Response` |
+| `handle_edit_profile()` | `(string $method): Response` (also handles `totp_action=enable|disable` with password re-authentication and code confirmation) |
 | `handle_remove_avatar()` | `(string $method): Response` |
 | `handle_forgot_password()` | `(string $method): Response` |
 | `handle_reset_password()` | `(string $method): Response` |
@@ -93,7 +94,7 @@ the router sends the response.
 | `handle_admin_disconnect_user_post()` | `(): \Bulletin\Response\|bool` |
 | `handle_admin_categories()` / `handle_delete_category_post()` / `handle_update_category_order_post()` | `(): Response` |
 | `handle_admin_langs()` | `(string $method)` |
-| `handle_admin_diagnostics_get()` | `(): Response` |
+| `handle_admin_diagnostics_get()` | `(GET preview, POST cleanup_uploads): Response` |
 | `handle_admin_plugins()` / `handle_admin_themes()` | `(string $method): Response` |
 | `handle_admin_catalog()` | `(string $method): Response` |
 | `handle_admin_updates()` | `(string $method): Response` |
@@ -107,14 +108,17 @@ rate-limit actions and windows are listed in
 
 | Operation | CSRF | Auth | Rate limit | Authorization |
 |-----------|------|------|------------|---------------|
-| Login / register / password reset | yes | guest | yes | — |
-| Create thread / reply | yes | auth | yes | category role check |
-| Edit / delete post / thread | yes | auth | yes | owner or `AuthZ` (admin/mod) |
-| Upload image / edit profile / remove avatar | yes | auth | yes | self |
+| Login / register / password reset | yes | guest | yes | login rate-limited per IP, normalized account and combined; optional TOTP second factor |
+| Create thread / reply | yes | auth | yes | `can_post_in_category()` (`allowed_roles`) for both new threads and replies |
+| Edit / delete post / thread | yes | auth | yes | owner or `AuthZ`; locked check via `bb_thread_is_locked()` |
+| Upload image / edit profile / remove avatar | yes | auth | yes | self; 2FA changes require current password |
 | Watch / unwatch | yes | auth | yes | self |
-| Admin settings / user / category / plugin / theme / update actions | yes | admin | yes | `admin` middleware |
-| `/admin/moderate`, `/admin/front-moderate`, `/admin/split-thread`, `/admin/merge-thread` | yes | admin | yes | `admin` middleware (`index.php:181-184`) |
-| `POST /moderate/{id}` | yes | auth | yes | `can:moderation.manage` (`index.php:214-216`) |
+| Admin settings / user / category / plugin / theme / update actions | yes | admin | yes | `admin` middleware + handler `bb_require_permission()` (`settings.manage`, `users.*`, `roles.manage`, `categories.manage`, `plugins.manage`, `themes.manage`, `langs.manage`, etc.). Role changes require `roles.manage`, status changes `users.ban`, granting admin is admin-only. |
+| `/admin/moderate`, `/admin/front-moderate`, `/admin/split-thread`, `/admin/merge-thread` | yes | admin | yes | `admin` middleware + action permission (`threads.approve/delete/lock/sticky/move/copy/split/merge`) or `moderation.manage` |
+| `POST /moderate/{id}` | yes | auth | yes | `can:moderation.manage` or specific moderation permission (`index.php:244-246`) |
+| `POST /admin/diagnostics` (orphan cleanup) | yes | admin | yes | `admin` middleware + `settings.manage` |
+
+Moderation handlers (`split`, `merge`, `copy`, `move`, `delete`) preserve source threads, post IDs, nesting and attachments; merge selects the target by `target_thread_id` and rejects operations that widen visibility or expose hidden/pending threads. `bb_update_thread_flags()` updates independent `is_sticky`/`is_locked` flags while keeping legacy `status` in sync.
 
 ## History
 

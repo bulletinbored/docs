@@ -28,13 +28,18 @@ Edit `config.json` to customize your installation.
     "avatar_max_size": 2097152,
     "avatar_allowed_types": ["image/jpeg", "image/png", "image/gif", "image/webp"],
 
+    "app_url": "https://forum.example.com",
     "base_url": "",
+    "base_path": "",
+    "nested_replies_limit": 30,
+    "stats_cache_ttl": 120,
+    "safe_mode": false,
     "force_https": true,
     "hsts_max_age": 31536000,
     "hsts_include_subdomains": false,
     "cookie_secure": true,
     "email_notifications": true,
-    "version": "1.0.0",
+    "version": "1.3.0",
     "plugin_manifest": "/var/www/bulletinbored/data/plugins.json",
     "theme_manifest": "/var/www/bulletinbored/data/themes.json",
     "update_manifest": "/var/www/bulletinbored/data/updates.json",
@@ -46,7 +51,7 @@ Edit `config.json` to customize your installation.
     "trusted_proxies": ["127.0.0.1", "::1"],
 
     "install_id": "",
-    "telemetry": true,
+    "telemetry": false,
     "telemetry_url": "https://www.bulletinbored.net/heartbeat.php"
 }
 ```
@@ -56,6 +61,8 @@ Edit `config.json` to customize your installation.
 ## Version
 
 The application reads `version` from `config.json` at boot. Do not edit it by hand: the installer and the updater write it from the `VERSION` file. See [Versioning](versioning) for how to manage releases.
+
+`app_url` is the canonical public address (scheme + host + optional subdirectory) used for e-mail links such as password reset and verification. `base_path` is the URL path prefix when the forum is installed in a subdirectory; when omitted, `base_url`/`app_url` paths or `SCRIPT_NAME` are used. For backward compatibility a full-URL `base_url` is still accepted when `app_url` is empty. Password-reset and verification e-mails **refuse** to build links from `Host` headers when no canonical URL is configured.
 
 ## Database
 
@@ -98,7 +105,7 @@ The forum uses PHP's `mail()` function by default. For SMTP support, set:
 | `mail_timeout` | `10` | Socket timeout in seconds (`src/Helpers/Mail.php`). |
 | `mail_require_tls_for_auth` | `false` | When `true`, refuse to send SMTP credentials over an unencrypted connection. |
 
-## Notifications
+## Notifications and e-mail queue
 
 Notification e-mails for replies and mentions are sent by default. Set:
 
@@ -109,10 +116,19 @@ Notification e-mails for replies and mentions are sent by default. Set:
 to keep in-app notifications only (no e-mail). This does not affect
 registration/verification or password-reset e-mails.
 
+Outgoing notification/verification/reset e-mails are written to the
+`email_queue` table and delivered in small batches after the HTTP response
+(opportunistic processing, up to 5 messages per request, retried up to 5
+times). A request that generates a reply no longer blocks on SMTP for every
+watcher. Direct SMTP test messages from the admin panel still use `send_email()`
+synchronously.
+
 ## Telemetry
 
 bulletinbored can send an anonymous daily "heartbeat" so the project can count
-**active installations**. It is **opt-out** (enabled by default).
+**active installations**. It is **opt-in** (disabled unless explicitly enabled).
+The installer offers an unchecked opt-in checkbox; upgraded installations
+without a `telemetry` key stay disabled until an administrator enables it.
 
 ```json
 "install_id": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
@@ -122,15 +138,16 @@ bulletinbored can send an anonymous daily "heartbeat" so the project can count
 
 | Key | Default | Effect |
 |---|---|---|
-| `install_id` | generated at install | Random UUID identifying the installation. Not derived from your domain, users or IP. An installation upgraded from a release without it generates one on the first heartbeat. |
-| `telemetry` | `true` | Set to `false` to disable the heartbeat entirely — no network request is made. Also switchable in **Admin → Settings → "Send anonymous statistics"**. |
+| `install_id` | generated at install | Random UUID identifying the installation. Not derived from your domain, users or IP. |
+| `telemetry` | `false` | Must be explicitly `true` (or `1`) to enable the heartbeat. Also switchable in **Admin → Settings → "Send anonymous statistics"**. |
 | `telemetry_url` | bulletinbored collector | Collector endpoint. Change it only if you host your own collector. |
 
 The payload contains only the `install_id`, core version, PHP version, database
 driver, plugin/theme counts and the active language. **No IP address, domain,
-user data, posts or content are ever sent.** The request runs fire-and-forget
-with a short timeout, at most once per day, and every failure is ignored, so it
-never slows down or breaks the forum. See the [Security Model](security) for the
+user data, posts or content are ever sent.** The heartbeat is registered to run
+after the response (via `register_shutdown_function()` and
+`fastcgi_finish_request()` when available), at most once per day, with a short
+timeout; every failure is ignored. See the [Security Model](security) for the
 privacy rationale.
 
 ## HTTPS
@@ -153,7 +170,12 @@ only when all subdomains have valid certificates (`src/csp.php`).
 
 `trusted_proxies` (default `["127.0.0.1", "::1"]`) lists the proxy addresses
 whose `X-Forwarded-*` headers are trusted. Entries may be plain IPv4/IPv6
-addresses or CIDR ranges (`src/TrustedProxies.php`).
+addresses or CIDR ranges (`src/TrustedProxies.php`). `X-Forwarded-For` is
+resolved right-to-left: entries are trusted only while the address on their
+right is a configured proxy, and the first untrusted address is used as the
+client IP. Client-supplied entries further left cannot spoof the IP.
+`X-Forwarded-Proto` accepts only exact `http`/`https` values, and malformed IP
+or CIDR values are rejected.
 
 ## Theme
 
@@ -174,7 +196,7 @@ Configure the default language and available languages:
 
 ## Settings saved from the admin panel
 
-These keys are written to `config.json` by **Admin → Settings** (`src/actions/admin/settings.php`). They are absent from the sample and keep their fallback when missing:
+These keys are written to `config.json` by **Admin → Settings** (`src/actions/admin/settings.php`). They keep their fallback when missing:
 
 | Key | Default when absent | Effect |
 |---|---|---|
@@ -182,6 +204,17 @@ These keys are written to `config.json` by **Admin → Settings** (`src/actions/
 | `site_logo` | empty | URL or path of the header logo; also embedded in outgoing e-mail. |
 | `site_favicon` | empty | URL or path of the favicon. |
 | `notify_admin_email` | empty | Address that receives admin notification e-mails. |
+| `app_url` | empty | Canonical public application URL; required for reset/verification e-mail links. |
+| `base_path` | derived | URL path prefix for subdirectory installations. |
+| `telemetry` | `0` | Anonymous statistics opt-in flag. |
+
+Additional runtime tuning keys (not shown in the Settings form):
+
+| Key | Default when absent | Effect |
+|---|---|---|
+| `nested_replies_limit` | `30` | Maximum descendant replies loaded per root comment per page (a "Show more replies" link expands a branch). |
+| `stats_cache_ttl` | `120` | Seconds for the forum statistics cache; `0` disables caching. Tests bypass the cache. |
+| `safe_mode` | `false` | Boot without loading plugins (also `data/.safe_mode` or `?safemode=1` for a verified admin). |
 
 ## Rate Limiting (Security Hardening)
 
@@ -189,7 +222,9 @@ Sensitive actions are throttled by a dependency-free, file-based rate limiter (`
 
 | Action | Max attempts | Window | Bucket key |
 |---|---|---|---|
-| `login` | 5 | 900s (15 min) | IP |
+| `login` | 5 | 900s (15 min) | IP + normalized username |
+| `login_ip` | 20 | 900s (15 min) | IP only |
+| `login_account` | 10 | 900s (15 min) | normalized username only |
 | `register` | 5 | 3600s (1 h) | IP |
 | `forgot_password` | 5 | 3600s (1 h) | IP |
 | `reset_password` | 10 | 3600s (1 h) | IP |
@@ -200,6 +235,7 @@ Sensitive actions are throttled by a dependency-free, file-based rate limiter (`
 | `watch` / `unwatch` | 30 | 3600s (1 h) | user id |
 | `upload_image` / `editbored_upload` | 20 | 3600s (1 h) | user id |
 | `edit_profile` / `remove_avatar` | 20 | 3600s (1 h) | user id |
+| `admin_cleanup_uploads` | 10 | 3600s (1 h) | user id |
 | `logout_others` | 5 | 3600s (1 h) | user id |
 | `admin_disconnect_user` | 20 | 3600s (1 h) | user id |
 | Admin actions (settings, catalog, categories, languages, moderation, plugins, themes, updates, roles, users) | 10–30 | 3600s (1 h) | user id |
@@ -227,9 +263,14 @@ bulletinbored trusts its administrator to install code (plugins, themes, languag
 
 | Key | Default | Effect |
 |---|---|---|
-| `plugin_verify_files` | `true` | When installing a plugin from a ZIP, reject the package if its extracted files do not match the `files` list declared in `manifest.json` (catches dropped-in/backdoor files). Plugins without a `files` key are skipped. |
+| `plugin_verify_files` | `true` | When installing a plugin from a ZIP, reject the package if its extracted files do not match the `files` list declared in `manifest.json` (catches dropped-in/backdoor files). Plugins without a `files` key are skipped. Boolean values may be `true`/`false` or `1`/`0`/`"1"`/`"0"`. |
 | `theme_verify_files` | `true` | Same integrity check for themes. |
-| `allow_catalog_only` | `true` | When `true`, only catalog entries marked `official: true` may be installed. This narrows the trusted source surface but does **not** pre-approve updates, since a curated source can still publish a new version at any time (see [Security Model](security)). |
+| `allow_catalog_only` | `true` | When `true`, only catalog entries marked `official: true` may be installed. Catalog, plugin, theme and API install paths all use `CatalogResolver`, which ignores client-supplied repository URLs and enforces this policy server-side. This narrows the trusted source surface but does **not** pre-approve updates, since a curated source can still publish a new version at any time (see [Security Model](security)). |
+| `safe_mode` | `false` | Boot without loading plugins so a broken plugin can be disabled from the admin panel. Also available via `data/.safe_mode` or `?safemode=1` for a verified admin; toggleable from **Admin → Plugins**. |
+
+Manifests may include an optional `checksums` (or `files_sha256`) map of
+`relative/path => sha256`. When present, package verification rejects any file
+whose hash does not match, in addition to the `files` list check.
 
 Disabling a `*_verify_files` check weakens tamper detection and is not recommended
 on a production forum with untrusted users.
@@ -245,6 +286,8 @@ Configure an update server if you want automatic update checking:
 ```
 
 If `update_server` points to a GitHub repository, the Update Manager uses the GitHub Releases API automatically and no additional server setup is required. GitHub's `/releases/latest` endpoint skips prereleases.
+
+Core updates download the official release asset `bulletinbored-core.zip` and its published `bulletinbored-core.zip.sha256` checksum, verify the SHA-256, and reject the update on a mismatch or missing checksum. While files are being replaced, a `data/.maintenance` flag makes other requests return `503` (an authenticated admin session may pass through), an exclusive update lock prevents concurrent updates, the database is backed up under `data/backups/`, the installation is checked before maintenance mode ends, and `VERSION` in the package must match the requested tag. The raw GitHub source archive of a tag is not used for automatic updates.
 
 `versions.json` is fetched from `update_mirror`, not from `update_server` (`lib/UpdateFetcher.php`). For non-GitHub servers, point `update_mirror` at the server that exposes `versions.json`. See [Update Manager](managers#update-manager) for details.
 

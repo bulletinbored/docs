@@ -91,9 +91,11 @@ tests/
 ├── RateLimitTest.php           # Rate limiting
 ├── RawSqlPolicyTest.php        # Raw SQL policy
 ├── RegistrationTest.php        # Registration & login tests
+├── RegressionFixesTest.php     # 1.3.0 moderation, privacy, FK rebuild, update checksum, TOTP, catalog-only, nested replies
 ├── ReleasePackageTest.php      # Release package contents
 ├── RendererTest.php            # Template engine tests
 ├── ResponseTest.php            # Response object + typed Request tests
+├── RolePermissionsTest.php     # Canonical permission registry and default roles
 ├── RouteAuthorizationTest.php  # Route authorization
 ├── SecurityFixesTest.php       # Security fixes tests
 ├── SecurityHardeningTest.php   # SQL injection, upload security, security headers
@@ -103,12 +105,14 @@ tests/
 ├── SessionVersionPolicyTest.php # Session version policy
 ├── SmtpProtocolTest.php        # SMTP protocol
 ├── SuggestedTest.php           # Edge case tests
-├── TelemetryTest.php           # Anonymous install heartbeat (guards, payload, opt-out)
+├── ThreadedCommentsTest.php    # Threaded comment structure
+├── TelemetryTest.php           # Anonymous install heartbeat (guards, payload, opt-in)
 ├── UpdateBackupTest.php        # Backup integrity and restore
 ├── UpdateFailureModeTest.php   # Update failure modes
 ├── UpdateManagerTest.php       # Update system, ZIP validation, rollback
 ├── UpgradeCompatibilityTest.php # Upgrade path compatibility
 ├── UpgradeTest.php             # Upgrade pipeline tests
+├── VisibilityTest.php          # Social/profile visibility rules
 ├── UploadSecurityTest.php      # Upload security tests
 └── VersionConsistencyTest.php  # VERSION / config-sample / release-notes consistency
 ```
@@ -433,7 +437,7 @@ function test_download_hidden_thread_guest_forbidden(): Test
 
 ## Test Count
 
-`php tests/run.php --list` currently reports **517 tests over 54 files**. Of those, **470 test functions are core** (`tests/*Test.php`, 53 files) and `plugins/editbored` contributes **47** (`plugins/editbored/tests/EditboredPluginTest.php`).
+`php tests/run.php --list` currently reports **498 tests across 59 files** in this checkout. Run it to enumerate the registered tests and counts for your exact tree.
 
 | File | Registered Tests |
 |---|---|
@@ -441,12 +445,13 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `AtomicFileTest.php` | 4 |
 | `AuthHardeningTest.php` | 8 |
 | `AuthTest.php` | 6 |
+| `AuthzHookFailureTest.php` | 1 |
 | `BootstrapIntegrationTest.php` | 3 |
 | `ContentConcurrencyTest.php` | 2 |
 | `ContentCrudTest.php` | 14 |
 | `ContentHardeningTest.php` | 9 |
 | `CoreZipUpdateTest.php` | 6 |
-| `DatabaseIntegrityTest.php` | 11 |
+| `DatabaseIntegrityTest.php` | 12 |
 | `DatabaseMatrixTest.php` | 9 |
 | `DbQuerySecurityTest.php` | 5 |
 | `DbQueryTest.php` | 11 |
@@ -454,9 +459,9 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `E2eIntegrationTest.php` | 7 |
 | `EmailSecurityTest.php` | 14 |
 | `EndpointAuthorizationTest.php` | 14 |
-| `HelpersTest.php` | 15 |
-| `InstallerTest.php` | 11 |
+| `HelpersTest.php` | 16 |
 | `InstallerE2ETest.php` | 2 |
+| `InstallerTest.php` | 11 |
 | `MarkdownTest.php` | 6 |
 | `MigrationRecoveryTest.php` | 7 |
 | `MigratorTest.php` | 7 |
@@ -471,9 +476,11 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `RateLimitTest.php` | 5 |
 | `RawSqlPolicyTest.php` | 1 |
 | `RegistrationTest.php` | 16 |
+| `RegressionFixesTest.php` | 10 |
 | `ReleasePackageTest.php` | 3 |
 | `RendererTest.php` | 4 |
 | `ResponseTest.php` | 9 |
+| `RolePermissionsTest.php` | 4 |
 | `RouteAuthorizationTest.php` | 7 |
 | `SecurityFixesTest.php` | 26 |
 | `SecurityHardeningTest.php` | 16 |
@@ -483,7 +490,8 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `SessionVersionPolicyTest.php` | 2 |
 | `SmtpProtocolTest.php` | 10 |
 | `SuggestedTest.php` | 10 |
-| `TelemetryTest.php` | 10 |
+| `TelemetryTest.php` | 11 |
+| `ThreadedCommentsTest.php` | 2 |
 | `UpdateBackupTest.php` | 14 |
 | `UpdateFailureModeTest.php` | 15 |
 | `UpdateManagerTest.php` | 22 |
@@ -491,9 +499,8 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `UpgradeTest.php` | 4 |
 | `UploadSecurityTest.php` | 14 |
 | `VersionConsistencyTest.php` | 1 |
-| **Core total** | **470** |
-| `plugins/editbored/tests/EditboredPluginTest.php` | 47 |
-| **Total** | **517** |
+| `VisibilityTest.php` | 5 |
+| **Total** | **498** |
 
 Each test runs multiple assertions, so the assertion count is larger and depends on the environment. The exact number of registered tests also depends on whether `DatabaseMatrixTest.php` runs once (SQLite only) or again per service database. Run `php tests/run.php --list` to enumerate the registered tests for your checkout.
 
@@ -516,11 +523,14 @@ CLI suite skips because of the `BULLETIN_TEST_MODE` early return:
 `php tests/run.php --coverage` prints line coverage using **Xdebug** (executable
 lines) or **PCOV** (executed lines) when available, and otherwise a
 dependency-free report of which `src/` and `lib/` files the suite loaded.
-Coverage spans both trees. With a driver, `--min-coverage=N` fails the run when
-overall line coverage is below the threshold and `--min-area-coverage=N` fails
-it when a critical area (authentication and sessions, authorization, updates,
-packages and extensions, migrations and install) drops below its threshold. The
-CI `coverage` job installs PCOV and runs this automatically.
+Coverage spans both trees. Source files that were never loaded during a run are
+now included in the denominator at 0% (using a token-based executable-line
+estimate) and marked `[not loaded]`, so untested subsystems are no longer
+invisible in the percentage. With a driver, `--min-coverage=N` fails the run
+when overall line coverage is below the threshold and `--min-area-coverage=N`
+fails it when a critical area (authentication and sessions, authorization,
+updates, packages and extensions, migrations and install) drops below its
+threshold. The CI `coverage` job installs PCOV and runs this automatically.
 
 ## Database Matrix
 

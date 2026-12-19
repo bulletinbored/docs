@@ -52,6 +52,35 @@ these rules to listings, search, category pages, profiles, thread views,
 uploads, watches and `/download/{id}`. When no plugin answers the follow graph,
 `followers` and `private` content stays hidden (default deny).
 
+The visibility migration and runtime helpers are fail-closed: if an error occurs
+while reading or backfilling legacy privacy tables, the migration aborts and the
+read helpers deny access rather than falling back to `public`.
+
+## Schema changes in 1.3.0
+
+- **SQLite foreign keys:** all core tables declare foreign keys matching the
+  MySQL/MariaDB schema. Existing SQLite databases are rebuilt by
+  `20261219_enforce_sqlite_foreign_keys.php` (table rebuild, orphan cleanup,
+  index/trigger recreation, `PRAGMA foreign_key_check`). `BbPdo`,
+  `AdminAuth` and setup enable `PRAGMA foreign_keys = ON` on every connection.
+- **Independent moderation flags:** `threads.is_sticky` and `threads.is_locked`
+  allow a thread to be sticky and locked at the same time; the legacy `status`
+  column is kept in sync for compatibility (`20261219_thread_flags.php`).
+- **Email queue:** `email_queue` stores deferred messages (`pending`, `sent`,
+  `failed`, attempts, last error) (`20261219_email_queue.php`).
+- **2FA:** `users.totp_secret` and `users.totp_enabled` support optional TOTP
+  authentication (`20261219_two_factor_auth.php`).
+- **Performance:** composite indexes for threads, posts, notifications and
+  uploads (`20261219_performance_indexes.php`).
+- **Full-text search:** SQLite FTS5 virtual table/triggers or MySQL FULLTEXT
+  index (`20261219_fulltext_search.php`); queries fall back to `LIKE` when the
+  index is unavailable.
+- **Moderation permission:** default admin/moderator roles receive
+  `moderation.manage` (`20261219_moderation_permissions.php`).
+- Attachment rows are removed together with their physical files when threads or
+  posts are deleted; `bb_find_orphan_uploads()` / `bb_cleanup_orphan_uploads()`
+  detect and remove stale private upload files.
+
 ## Method Reference
 
 ### Query Building

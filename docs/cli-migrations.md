@@ -84,12 +84,12 @@ The four columns are `Migration | Source | Status | Batch`. There is no `Ran At`
 ### How It Works
 
 1. **Migration files** live in `migrations/` directory
-2. Each file has `up()` and `down()` methods, plus optional `irreversible()` method
+2. Each file has `up()` and `down()` methods, plus optional `irreversible()` and `useTransaction(PDO $pdo): bool` methods
 3. Migration IDs are **namespaced**: `core:filename` for core, `pluginname:filename` for plugins
 4. Applied migrations are tracked in the `migrations` table
 5. Migrations run in batches — rollback reverses the last batch
-6. **File-based locking** is implemented by `Migrator::migrate()` and `Migrator::rollback()`, which take an exclusive lock on `data/.migration_lock`. The CLI `migrate` command does not call `migrate()`: `bb.php` calls `getPending()` and `runUp()` directly, so that path does no locking and no interrupted-migration policy check. Use the CLI as a single-process tool, or call `$migrator->migrate()` from code when concurrent runs are possible.
-7. **Transactions** wrap a migration only when the driver supports transactional DDL (SQLite). MySQL DDL is **not** transactional, so a migration that issues several `ALTER TABLE` statements is not automatically atomic on MySQL: each migration must clean up after itself. The core foreign-key migration does this by dropping any constraint it created if a later `ALTER` fails, and by skipping constraints that already exist (so a re-run completes a previous partial run). A failed migration is never recorded as applied.
+6. **File-based locking and fast path** are implemented by `Migrator::migrate()` and `Migrator::rollback()`. Before taking the lock, `migrate()` checks `migrationsTableExists()` and `needsMigration()` so the common "no pending migrations" request skips lock and file scanning entirely. When work is pending it takes an exclusive blocking lock on `data/.migration_lock`, re-checks pending migrations (a concurrent request waits instead of failing with a 500), and takes a best-effort pre-migration database backup in `data/backups/` (SQLite file copy or `mysqldump` when available). The CLI `migrate` command does not call `migrate()`: `bb.php` calls `getPending()` and `runUp()` directly, so that path does no locking, no backup and no interrupted-migration policy check; if you need those guarantees run the web bootstrap or call `$migrator->migrate()` directly. Use the CLI as a single-process tool, or call `$migrator->migrate()` from code when concurrent runs are possible.
+7. **Transactions** wrap a migration only when the driver supports transactional DDL (SQLite) and the migration class does not opt out. MySQL DDL is **not** transactional, so a migration that issues several `ALTER TABLE` statements is not automatically atomic on MySQL: each migration must clean up after itself. The core foreign-key migration skips constraints that already exist (so a re-run completes a previous partial run). The SQLite table-rebuild migration `20261219_enforce_sqlite_foreign_keys.php` overrides `useTransaction(PDO $pdo): bool` to return `false` on SQLite so it can toggle `PRAGMA foreign_keys = OFF` outside a transaction and manage its own transaction around the rebuild. A failed migration is never recorded as applied.
 
 ### Interrupted migration recovery
 
@@ -147,8 +147,22 @@ class MyMigration
     {
         return false;
     }
+
+    /**
+     * Optional: return false to disable the automatic transaction wrapper.
+     * Used by SQLite table rebuilds that must change PRAGMA foreign_keys
+     * outside a transaction and manage their own transaction.
+     */
+    public function useTransaction(PDO $pdo): bool
+    {
+        return $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite';
+    }
 }
 ```
+
+Core migrations added in 1.3.0: `20261219_email_queue`, `20261219_enforce_sqlite_foreign_keys`,
+`20261219_fulltext_search`, `20261219_moderation_permissions`,
+`20261219_performance_indexes`, `20261219_thread_flags`, `20261219_two_factor_auth`.
 
 ### Creating a Migration
 

@@ -17,9 +17,11 @@ description: bulletinbored — minimal, extensible forum software with zero depe
 - 🔐 **Centralized Authorization** — Role-based permissions with `AuthZ`, ownership-aware checks, and `can:*` middleware. No `is_admin()` bypasses.
 - 👁️ **Core Content Visibility** — `public`, `followers` and `private` thread/profile visibility enforced by the core for listings, search, profiles, thread views and downloads, with default-deny when no plugin supplies the follow graph.
 - 🌐 **Localization** — Multilingual support via JSON translation files (EN ships with the core; add more under `lang/`).
-- 🔄 **Auto Updates** — Update Manager with preflight checks, backup/restore, and GitHub Releases integration.
+- 🔄 **Auto Updates** — Update Manager with preflight checks, verified release downloads (SHA-256), maintenance mode, backup/restore, database backup and GitHub Releases integration.
 - 🖥️ **Admin Panel** — Full dashboard: categories, users, moderation, settings, plugins, themes, catalog, updates.
-- 🧪 **Zero-dependency Testing** — About 1,870 assertions covering auth, content, migrations, plugins, renderer, and security.
+- 🔐 **Two-Factor Authentication** — Optional TOTP 2FA with authenticator apps, plus session versioning and hardened login throttling.
+- 📦 **Local Assets** — Bootstrap, Font Awesome and fonts ship with the core; no external CSS/font CDN is required.
+- 🧪 **Zero-dependency Testing** — 498 registered tests (about 2,000 assertions) covering auth, content, migrations, plugins, renderer, updates and security.
 
 ## Repository
 

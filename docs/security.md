@@ -17,25 +17,26 @@ bulletinbored is built for a **single trusted administrator** who installs plugi
 - **Plugin dependency graph.** Circular dependencies are detected and rejected. Disabling a plugin recursively disables all plugins that depend on it.
 - **Core update aborts if backup fails.** The updater no longer proceeds without a safety net — if the backup step fails, the update is aborted.
 - **Application state centralized where practical.** The `App` class is the primary container for config, PDO, AuthZ, i18n and the managers, but some legacy global access remains: the exception handler reads `$GLOBALS['config']` (`src/bootstrap.php:145`), `views/header.php` reads `$GLOBALS['config']` and `$GLOBALS['pluginManager']`, and `AuthZ` looks up the plugin permission hook through `global $pluginManager` (`lib/AuthZ.php:85`). This reduces, rather than eliminates, hidden coupling.
-- **CSP tightened.** Scripts and styles require a nonce (`script-src` and `style-src` both include `'nonce-{nonce}'`). `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'` are enforced. Stylesheets are otherwise restricted to `style-src 'self'` plus the CDN allow-list; inline `style="…"` attributes are permitted via `style-src-attr 'unsafe-inline'` (needed for dynamic values like avatars and progress bars), while injected `<style>` blocks remain blocked. `media-src 'self' https:` allows direct external video URLs, and `frame-src` includes YouTube and Vimeo embeds. The fallback avatar is rendered as an inline `<svg>` and needs no inline style at all.
-- **TrustedProxies IPv6 support.** The trusted proxy detection now supports IPv6 addresses and CIDR notation.
+- **CSP tightened and assets vendored.** Bootstrap, Font Awesome, Sortable and their webfonts ship under `assets/vendor/`; CSS and fonts are no longer loaded from external CDNs. Scripts and styles require a nonce (`script-src` and `style-src` both include `'nonce-{nonce}'`); `style-src` is restricted to `'self'` + nonce and `font-src` to `'self' data:`. `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'` are enforced. Inline `style="…"` attributes are permitted via `style-src-attr 'unsafe-inline'` (needed for dynamic values like avatars and progress bars), while injected `<style>` blocks remain blocked. `media-src 'self' https:` allows direct external video URLs, and `frame-src` includes YouTube and Vimeo embeds.
+- **Trusted proxies are resolved right-to-left.** `X-Forwarded-For` entries are accepted only while the address on their right is a configured trusted proxy; the first untrusted address is the client. Client-injected leftmost values are ignored, IPv4/IPv6 CIDR ranges are validated, and malformed forwarded protocol/SSL values are rejected (`src/TrustedProxies.php`).
+- **TrustedProxies IPv6 support.** The trusted proxy detection supports IPv6 addresses and CIDR notation.
 - **`shell_exec()` removed.** Git detection in diagnostics and repo_install now uses `exec()` with return code checking instead of `shell_exec()`.
 - **Code modularized.** `helpers.php` fully split into `src/Helpers/` (Url, AuthHelpers, Upload, Mail, Notifications, Text, Avatar, Data). `posts.php` split into `posts-thread.php`, `posts-new.php`, `posts-edit.php`. Handlers use `App::getInstance()` instead of `global $pdo`, and PluginManager and ThemeManager i18n uses `App::getInstance()->i18n`. This reduces file complexity and most global state coupling, though a few legacy globals remain (see the application state note above).
 - **Test coverage.** Regression tests verify: no `eval()` in source files, SSL verification never disabled, download requires thread access (functional tests for guest/moderator/user on hidden/pending/visible threads, orphan uploads, and post_id-based thread association). Syntax check test validates all source files via `php -l`.
 - **No trust in raw user HTML.** The core renders **Markdown only**. `bb_parse_inline()` HTML-escapes all text before matching Markdown tokens (`src/markdown.php:30-34`), and `bb_parse_markdown()` only emits tags generated from recognised syntax, so pasted HTML is shown as literal text (`src/markdown.php:12-13`). `bb_render_content()` is the single rendering path; a plugin can replace it through the `render_content` hook (`src/markdown.php:195-219`). There is no `sanitize_html()` function and no raw-HTML sanitizer to configure. Output is served under a per-request nonce-based CSP.
 - **Query hardening.** `fetch_threads()` uses whitelist + placeholders for status filter instead of string interpolation.
-- **Installer files do not re-appear after a core update.** `applyCoreUpdate()` removes only the setup wizards `install.php`, `install2.php`, and `install3.php` from a deployed root once the forum is installed (`config.json` present); on a fresh install (no `config.json`) they are kept so setup can run. `api/install.php` is deliberately **not** removed (`lib/UpdateManager.php:884-903`): it is a runtime admin endpoint for catalog installs. It boots without `src/bootstrap.php`, so it resolves the administrator against the database with `AdminAuth::connect()` / `AdminAuth::verifySession()`, requires a CSRF token, and is rate-limited to 20 requests per hour (`api/install.php:44-67`).
-- **CSRF tokens rotate on every successful validation.** Each POST request validates the token and immediately issues a new one, preventing replay attacks. Use `csrf_validate_request()` in POST handlers. All state-changing operations (including watch/unwatch/logout) use POST with CSRF protection.
-- **Input sanitization is centralized.** The `Bulletin\Request` class provides a single entry point for all user input (`get()`, `post()`, `input()`), ensuring consistent sanitization and eliminating the risk that a new handler forgets to escape input.
-- **Most admin actions are audit-logged.** User create/update/delete/ban/unban/suspend/disconnect, role changes, category changes, thread moderation (approve/hide/delete/lock/sticky/move/copy), and plugin/theme management are logged to `data/logs/security.log` with admin identity, IP, timestamp, and context. Settings, SMTP, site image, catalog, and language changes are **not** currently written to the admin audit log (`src/actions/admin/settings.php`, `catalog.php`, `langs.php`).
-- **Secrets and CLI/dev files are never served.** `config.json`, `config.php`, `bb.php` and `router.php` are denied on Apache (`.htaccess`), Nginx (`nginx.conf`), IIS (`web.config`) and the PHP built-in server (`router.php`). The built-in server only serves allow-listed static asset extensions and blocks `data/` and `uploads/private/`.
+- **Installer files do not re-appear after a core update.** `applyCoreUpdate()` removes only the setup wizards `install.php`, `install2.php`, and `install3.php` from a deployed root once the forum is installed (`config.json` present); on a fresh install (no `config.json`) they are kept so setup can run. `api/install.php` is deliberately **not** removed (`lib/UpdateManager.php:884-903`): it is a runtime admin endpoint for catalog installs. It boots without `src/bootstrap.php`, so it resolves the administrator against the database with `AdminAuth::connect()` / `AdminAuth::verifySession()`, requires a consumable CSRF token from the session pool, enforces catalog-only policy via `CatalogResolver`, and is rate-limited to 20 requests per hour.
+- **CSRF tokens are per-form with single-use consumption.** `generate_csrf_token()` issues a token into the session pool (`csrf_pool`) so multiple tabs/forms remain valid; `csrf_validate_request()` accepts the current token or another unexpired pool token, consumes it, and rotates the current token. Replaying a used token fails (`csrf_validate_token_value()` is used by `api/install.php`). All state-changing operations (including watch/unwatch/logout) use POST with CSRF protection.
+- **Input sanitization is centralized.** The `Bulletin\Request` class provides a single entry point for all user input (`get()`, `post()`, `input()`), ensuring consistent sanitization. `validate_input()`/`Request::sanitize()` trim input only and no longer call `stripslashes()`, so backslashes in code, paths and Markdown are preserved.
+- **Most admin actions are audit-logged.** User create/update/delete/ban/unban/suspend/disconnect, role changes, category changes, thread moderation (approve/hide/delete/lock/sticky/move/copy/split/merge), plugin/theme management, safe-mode toggles and orphan-upload cleanup are logged to `data/logs/security.log` with admin identity, IP, timestamp, and context. Settings, SMTP, site image, catalog, and language changes are **not** currently written to the admin audit log (`src/actions/admin/settings.php`, `catalog.php`, `langs.php`).
+- **Secrets, internal directories and CLI/dev files are never served.** `config.json`, `config.php`, `bb.php`, `router.php`, `VERSION` and the internal directories `src/`, `lib/`, `migrations/`, `views/`, `tests/`, `tools/` are denied on Apache (`.htaccess`), Nginx (`nginx.conf`) and IIS (`web.config`). PHP execution inside `uploads/` is also blocked by `FilesMatch`/location rules and the uploads `.htaccess`. The built-in server only serves allow-listed static asset extensions and blocks `data/` and `uploads/private/`.
 - **The installer is hardened.** All three steps enforce CSRF tokens, the re-run guard fails closed (a `config.json` with a `db_driver` is authoritative even if the DB is unreachable), and the SQLite `db_path` is confined to the application directory before any file/`mkdir()` is created. Failures are logged server-side, not echoed. It also **refuses to reuse an existing, populated database when no `config.json` is present**, so a "fresh" install can never silently present the previous forum's threads and users; the message explains how to migrate a forum instead.
 - **Rate limiting covers all mutations.** Beyond auth/posting, the file-based limiter throttles edit/delete, watch/unwatch, image and avatar uploads, profile edits, and every admin operation. Sensitive actions (authentication, account changes, destructive content operations and all admin actions) **fail closed**: if the bucket cannot be opened, the lock cannot be acquired, the stored data is corrupt, or the updated hit cannot be persisted, the request is denied rather than allowed. Only non-sensitive actions degrade open. Stale buckets (>24 h) are removed opportunistically so `data/ratelimit/` does not grow without bound.
-- **Client IP behind proxies.** When the request comes from a configured trusted proxy, the client IP is taken as the **first valid** `X-Forwarded-For` value. Deployments that chain several proxies must list every hop in `trusted_proxies` and make sure the front proxy normalises/appends the header; the parser does not attempt to reconstruct an arbitrary chain.
+- **Client IP behind proxies.** When the request comes from a configured trusted proxy, `X-Forwarded-For` is parsed right-to-left: entries are trusted only while the next hop on the right is itself a trusted proxy, and the first untrusted address is the client. Deployments that chain several proxies must list every hop in `trusted_proxies`; leftmost client-injected values cannot spoof the address.
 - **Response headers.** Every response sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`; `Strict-Transport-Security` is sent over HTTPS.
 - **Download filename sanitization.** `Content-Disposition` strips control characters and uses an RFC 5987 encoded filename, preventing header injection from user-supplied upload names.
 - **Plugin JSON APIs do not leak internals.** `bellbored` and `textmebored` return a generic `internal_error` and log the exception server-side.
-- **Telemetry is anonymous, opt-out and non-identifying.** The daily heartbeat sends only a random `install_id`, the core and PHP versions, the database driver, plugin/theme counts and the language. No IP address, domain, user data, posts or content is ever transmitted or stored. It can be disabled with `"telemetry": false` in `config.json` or via **Admin → Settings → "Send anonymous statistics"**, after which **no network request is made**. See [Configuration](configuration#telemetry).
+- **Telemetry is anonymous, opt-in and non-identifying.** The daily heartbeat sends only a random `install_id`, the core and PHP versions, the database driver, plugin/theme counts and the language. No IP address, domain, user data, posts or content is ever transmitted or stored. It is disabled by default (`"telemetry"` missing or `false`), must be explicitly enabled in the installer or via **Admin → Settings → "Send anonymous statistics"**, and runs after the response in a shutdown handler with a short timeout. See [Configuration](configuration#telemetry).
 
 ## Installing code is an act of trust
 
@@ -77,20 +78,20 @@ Every catalog entry — first-party or third-party — is **reviewed by the bull
 
 ## CSRF Protection
 
-CSRF tokens are per-session and rotate on every successful validation:
+CSRF tokens are issued per rendered form into a session pool and are consumed once:
 
 ```php
 // In POST handlers:
 if (!csrf_validate_request()) {
     throw new \Bulletin\ForbiddenException('CSRF token invalid');
 }
-// Token is now rotated — old token is invalidated
+// The used token is removed from the pool and the current token rotates.
 
 // In forms:
 echo csrf_field();  // generates <input type="hidden" name="csrf_token" value="...">
 ```
 
-The `csrf_validate_request()` function validates the token from `$_POST['csrf_token']` or `$_SERVER['HTTP_X_CSRF_TOKEN']`, and if valid, issues a new token immediately. This prevents replay attacks.
+`generate_csrf_token()` adds a new token to `$_SESSION['csrf_pool']` (expired tokens pruned, at most 64 kept), so multiple open tabs/forms stay valid. `csrf_validate_request()` reads `$_POST['csrf_token']` or `$_SERVER['HTTP_X_CSRF_TOKEN']`, accepts the current token or an unexpired pool token, removes the used token, and rotates `$_SESSION['csrf_token']`. Replaying the same token fails. `csrf_validate_token_value($token, true)` exposes the same validation/consumption for JSON endpoints such as `api/install.php`.
 
 ## Input Sanitization
 
@@ -99,7 +100,7 @@ The `Bulletin\Request` class centralizes all user input:
 ```php
 use Bulletin\Request;
 
-$name = Request::post('name');           // sanitized (trim + stripslashes)
+$name = Request::post('name');           // sanitized (trim only; backslashes preserved)
 $page = Request::get('page', 1);         // with default
 $raw  = Request::raw('query');           // un-sanitized (for prepared statements)
 $has  = Request::has('field');           // existence check
@@ -152,6 +153,7 @@ Permissions use `resource.action` notation (e.g., `posts.edit`, `threads.delete`
 | `plugins.manage` | Plugin management |
 | `themes.manage` | Theme management |
 | `langs.manage` | Manage language files |
+| `moderation.manage` | Moderation gateway (accepted alongside specific `threads.*`/`posts.*` permissions) |
 
 ## Admin Audit Log
 
@@ -161,7 +163,20 @@ All state-changing admin actions are logged to `data/logs/security.log`:
 [2026-08-29T16:00:00+02:00] admin_user_ban ip=127.0.0.1 {"admin_id":1,"admin_user":"admin","target_id":42}
 ```
 
-Logged actions include: user create/update/delete/ban/unban/suspend/disconnect, role create/update/delete, category create/update/delete, thread approve/hide/delete/lock/sticky/move/copy, plugin enable/disable/delete, and theme activate/delete. Settings, SMTP, site image, catalog, and language changes are not written to the admin audit log.
+Logged actions include: user create/update/delete/ban/unban/suspend/disconnect, role create/update/delete, category create/update/delete, thread approve/hide/delete/lock/sticky/move/copy/split/merge, plugin enable/disable/delete and recovery-mode toggles, theme activate/delete, and orphan-upload cleanup. `security.log` is rotated to `security.log.1` when it exceeds 2 MB. Settings, SMTP, site image, catalog, and language changes are not currently written to the admin audit log.
+
+## Admin permissions
+
+`admin.access` only grants entry to the admin area; handlers additionally enforce
+the matching specific permission (`settings.manage`, `users.edit`,
+`users.create`, `users.delete`, `users.ban`, `users.suspend`, `roles.manage`,
+`categories.manage`, `plugins.manage`, `themes.manage`, `langs.manage`, and the
+moderation permissions). Editing a user's role requires `roles.manage`, changing
+status requires `users.ban`, and granting `admin` is restricted to existing
+administrators. Moderation handlers accept the action-specific permission
+(`threads.lock`, `threads.approve`, `threads.split`, …) or `moderation.manage`;
+the default moderator role receives `moderation.manage` via migration. Unknown
+router middleware denies by default instead of being skipped.
 
 ## Authentication Hardening
 
@@ -169,8 +184,19 @@ Logged actions include: user create/update/delete/ban/unban/suspend/disconnect, 
 - **Token security**: Email verification and password reset tokens are stored as SHA-256 hashes (never raw). Tokens expire after 24 hours (email) or 1 hour (reset) and are single-use.
 - **Account enumeration prevention**: Login errors are generic ("Invalid credentials") — they don't reveal whether the username exists.
 - **CSRF protection**: Tokens rotate on every successful validation via `csrf_validate_request()`. Use `csrf_validate_request()` in all POST handlers.
-- **Rate limiting**: Login (5/15min), register (5/hr), forgot-password (5/hr), reset-password (10/hr) are rate-limited per client IP. Auth actions fail-closed (denied) when rate limit is exceeded.
+- **Rate limiting**: Login uses combined IP+normalized-username buckets (5/15min) plus independent IP-only (20/15min) and account-only (10/15min) buckets; register (5/hr), forgot-password (5/hr) and reset-password (10/hr) are rate-limited per client IP. Auth actions fail-closed (denied) when a limit is exceeded.
+- **Two-factor authentication (optional):** Users can enable TOTP (`lib/Totp.php`, RFC 6238 SHA-1/30s/6 digits) from **Edit profile**; the secret is confirmed with a valid code and password re-authentication, and login requires a valid code when enabled. The login form includes an optional two-factor field. Disabling requires the current account password.
+- **Session hardening:** `session.use_strict_mode`, `session.use_only_cookies` and `session.cookie_httponly` are enabled before `session_start()`. `is_logged_in()` verifies the session against the database at least once per request and memoizes the verified identity for the rest of that request.
 - **Uncaught exceptions are contained**: a global handler in `src/bootstrap.php` logs the error and returns a generic `500` (JSON for API/JSON requests) instead of a raw fatal error, so internal paths and messages are not disclosed when `display_errors` is enabled.
+
+## 1.3.0 Security and Privacy Fixes
+
+- **Moderation can no longer lose or expose content.** Split keeps the source thread and opening post, preserves reply IDs/nesting/attachments; merge converts the source opening post into a reply, preserves IDs, transfers watchers/attachments, rejects merges that widen visibility or expose hidden/pending threads; copy duplicates attachments and visibility; moving a social post into a classic category folds the effective profile visibility into the thread first.
+- **Notifications are visibility-checked.** `notify_thread_reply()` and `notify_mentioned_users()` skip recipients who cannot view the thread; notifications are pruned when visibility/status narrows.
+- **Visibility is fail-closed.** The visibility backfill migration aborts on read errors instead of leaving `public` defaults, unknown legacy visibility values become `private`, and profile visibility read errors deny access.
+- **Attachment files are deleted with their rows**, and orphan private upload files can be previewed and removed from Diagnostics.
+- **Package updates** verify the official core release ZIP against its SHA-256, use maintenance mode, an update lock, pre-update database backup and post-copy verification; manifest checksums (`checksums`/`files_sha256`) are supported; repository installs no longer fall back to `main`/`master` when a requested tag is unavailable; catalog-only mode resolves repositories server-side through `CatalogResolver`.
+- **Plugin recovery mode** boots the admin panel without plugins via `data/.safe_mode`, `safe_mode`, or `?safemode=1` for a verified admin.
 
 ## New Security Fixes
 
@@ -227,7 +253,7 @@ Attachments in hidden/pending threads are now protected:
 
 ### Host Header URL Generation
 
-Absolute URLs now use configured `base_url` instead of `$_SERVER['HTTP_HOST']`, preventing host header injection via spoofed headers.
+Absolute URLs prefer the configured canonical `app_url` (or a full-URL legacy `base_url`) instead of `$_SERVER['HTTP_HOST']`. Password-reset and email-verification links are built **only** with `bb_canonical_absolute_url()` and refuse to fall back to host headers when no canonical URL is configured, preventing password-reset poisoning and host-header injection. The scheme falls back through the trusted-proxy-aware HTTPS detector rather than raw `X-Forwarded-Proto`.
 
 ### PluginManager Hook Fix
 

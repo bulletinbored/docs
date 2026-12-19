@@ -4,7 +4,7 @@ description: bulletinbored documentation
 ---
 # Versioning
 
-bulletinbored uses semantic versioning (SemVer): `MAJOR.MINOR.PATCH`. The current version is `1.2.1`.
+bulletinbored uses semantic versioning (SemVer): `MAJOR.MINOR.PATCH`. The current version is `1.3.0`.
 
 The project is released under the BSD Zero Clause (BSD-0). See [LICENSE](https://github.com/bulletinbored/bulletinbored-core/blob/master/LICENSE) and [CLA.md](https://github.com/bulletinbored/bulletinbored-core/blob/master/CLA.md).
 
@@ -14,7 +14,7 @@ The project is released under the BSD Zero Clause (BSD-0). See [LICENSE](https:/
 - `MINOR` — incremented for new features that are backward-compatible (e.g. new admin panels, new core hooks, new managers)
 - `PATCH` — incremented for bug fixes and security patches that don't add features
 
-The `1.0` API is stable. Incompatible changes require a major release, so a `1.x` minor or patch release is backward-compatible.
+The `1.x` API remains stable through minor and patch releases. Incompatible API changes require a major release; minor releases may add features, schema migrations and config keys, and release notes call out operational changes that require attention.
 
 ## Prereleases
 

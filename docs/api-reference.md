@@ -4,7 +4,7 @@ description: Public APIs available to plugins and themes — helpers, hooks, man
 ---
 # API Reference
 
-**Updated:** 2026-11-18 (version 1.0.0)
+**Updated:** 2026-12-19 (version 1.3.0)
 
 This page inventories the public APIs a plugin or theme may legitimately call.
 It is the basis for **Plugin API v1**. Function file paths are given without line
@@ -22,11 +22,18 @@ helpers in `src/csp.php` are loaded separately by `src/bootstrap.php:68`, not by
 | Function | Signature |
 |----------|-----------|
 | `url()` | `url(string $action, array $params = [], bool $absolute = false): string` |
+| `bb_app_url()` | `bb_app_url(): ?string` — canonical public URL from `app_url`/legacy full-URL `base_url` |
+| `bb_canonical_absolute_url()` | `bb_canonical_absolute_url(string $action, array $params = []): ?string` — token-link builder that refuses host-header fallback |
+| `bb_is_valid_http_url()` | `bb_is_valid_http_url(string $url): bool` |
+| `bb_build_url()` | `bb_build_url(string $base, string $action, array $params = []): string` |
 | `current_route_action()` | `current_route_action(): string` |
 | `slugify()` | `slugify(string $text): string` |
 
-`redirect()` (line 31) and `base_url()` (line 38) live in `src/helpers.php`, not
-in `src/Helpers/Url.php`.
+`redirect()` and `base_url()` live in `src/helpers.php`, not in
+`src/Helpers/Url.php`. `base_url()` now returns only the path prefix (extracted
+from `base_path`, a full-URL `base_url`, or `SCRIPT_NAME`); absolute URLs use
+`bb_app_url()` and, for password-reset/verification links,
+`bb_canonical_absolute_url()` exclusively.
 
 | Function | Signature |
 |----------|-----------|
@@ -51,10 +58,10 @@ in `src/Helpers/Url.php`.
 | `validate_input()` | `validate_input($data): string` |
 | `clean_text()` | `clean_text($data): string` |
 
-`clean_text()` trims a raw single-line value (e.g. a thread title) and does **not**
-HTML-escape it; values are stored as typed and escaped once on output with
-`escape()`, like usernames. (Older versions escaped on input as well, which
-double-encoded titles such as `we're`.)
+`clean_text()` and `validate_input()` trim input and do **not** HTML-escape or
+strip slashes; values are stored as typed and escaped once on output with
+`escape()`, like usernames. Backslashes in code, paths and Markdown are preserved
+verbatim (`stripslashes()` was removed in 1.3.0).
 
 ### CSRF & rate limiting — `src/Security.php`
 
@@ -64,11 +71,18 @@ double-encoded titles such as `we're`.)
 | `validate_csrf_token()` | `validate_csrf_token(string $token): bool` |
 | `csrf_validate_request()` | `csrf_validate_request(): bool` |
 | `csrf_field()` | `csrf_field(): string` |
+| `csrf_validate_token_value()` | Accepts current token or an unexpired session-pool token; consumes/rotates when `$consume` is true |
 | `rate_limit()` | `rate_limit(string $action, int $max = 10, int $window = 300, ?string $key = null): bool` |
 | `rate_limit_sensitive_actions()` | `rate_limit_sensitive_actions(): array` |
 | `rate_limit_client_ip()` | `rate_limit_client_ip(): string` |
 | `log_security_event()` | `log_security_event(string $event, array $context = []): void` |
 | `log_admin_action()` | `log_admin_action(string $action, array $context = []): void` |
+
+`generate_csrf_token()` adds each issued token to `$_SESSION['csrf_pool']`
+(pruning expired entries and capping the pool), so multiple open forms/tabs stay
+valid. `csrf_validate_request()` consumes the used token and rotates
+`$_SESSION['csrf_token']`; replaying a used token fails. JSON endpoints such as
+`api/install.php` call `csrf_validate_token_value($token, true)`.
 
 ### CSP — `src/csp.php`
 
@@ -83,8 +97,17 @@ double-encoded titles such as `we're`.)
 
 | Function | Signature |
 |----------|-----------|
-| `is_logged_in()` | `is_logged_in(): bool` |
+| `is_logged_in()` | `is_logged_in(): bool` (verifies against the database and memoizes the identity per request; tests bypass the cache) |
 | `is_admin()` | `is_admin(): bool` |
+| `can_access_admin()` | `can_access_admin(): bool` (admin role or `admin.access`) |
+| `bb_require_permission()` | `bb_require_permission(string $permission, string $message = 'Not authorized'): void` |
+| `bb_can_moderate_categories()` | `bb_can_moderate_categories(int $userId): bool` |
+| `can_post_in_category()` | `can_post_in_category(PDO $pdo, int $categoryId, int $userId): bool` (new threads and replies) |
+| `bb_thread_is_locked()` / `bb_thread_is_sticky()` | `bb_thread_is_locked(array $thread): bool` / `bb_thread_is_sticky(array $thread): bool` |
+| `bb_update_thread_flags()` | `bb_update_thread_flags(PDO $pdo, int $threadId, ?bool $locked = null, ?bool $sticky = null): void` |
+| `bb_set_thread_status()` | `bb_set_thread_status(PDO $pdo, int $threadId, string $status): void` |
+| `bb_thread_flags_supported()` | `bb_thread_flags_supported(PDO $pdo): bool` |
+| `bb_plugin_safe_mode_enabled()` | `bb_plugin_safe_mode_enabled(?PDO $pdo = null): bool` |
 | `is_banned()` | `is_banned(): bool` |
 | `is_suspended()` | `is_suspended(): bool` |
 | `can_view_thread()` | `can_view_thread(string $threadStatus): bool` |
@@ -121,7 +144,12 @@ The fallback avatar is rendered as an inline `<svg>` (CSP-safe).
 | `sidebar_categories()` | `sidebar_categories(): array` |
 | `forum_statistics()` | `forum_statistics(): array` |
 | `thread_sort_options()` | `thread_sort_options(): array` |
-| `fetch_threads()` | `fetch_threads(array $opts = []): array` |
+| `fetch_threads()` | `fetch_threads(array $opts = []): array` — `sticky_first` orders sticky threads first; reply sorting counts visible posts; search uses full-text when available |
+| `bb_search_condition()` | `bb_search_condition(PDO $pdo, string $query, string $alias = 't'): ?array` |
+| `bb_compute_forum_statistics()` | `bb_compute_forum_statistics(PDO $pdo): array` |
+
+`forum_statistics()` caches counts for `stats_cache_ttl` seconds (default 120;
+`0` disables; tests bypass the cache).
 
 ### Content visibility — `src/Helpers/Visibility.php`
 
@@ -142,7 +170,8 @@ with positional placeholders. The query must join `users` as the author alias so
 the profile visibility of social posts can be evaluated. `bb_can_view_thread()`
 allows the author and privileged moderators, allows `public`, denies `private`,
 and asks the plugin hooks for `followers`. If no plugin answers, `followers` and
-`private` stay hidden.
+`private` stay hidden. Unknown visibility values normalize to `private`, and
+profile-visibility read errors fail closed to `private`.
 
 ### Upload & files — `src/Helpers/Upload.php`
 
@@ -151,12 +180,21 @@ and asks the plugin hooks for `followers`. If no plugin answers, `followers` and
 | `validate_upload()` | `validate_upload(string $tmpPath, string $origName, array $allowed, int $maxSize): ?array` |
 | `validate_uploaded_file()` | `validate_uploaded_file(string $tmpPath, string $origName, array $allowed, int $maxSize): ?array` |
 | `get_uploaded_images()` | `get_uploaded_images(): array` |
+| `bb_delete_uploads_for_posts()` | `bb_delete_uploads_for_posts(PDO $pdo, array $postIds): int` |
+| `bb_delete_uploads_for_thread()` | `bb_delete_uploads_for_thread(PDO $pdo, int $threadId): int` |
+| `bb_delete_thread_cascade()` | `bb_delete_thread_cascade(PDO $pdo, int $threadId): void` |
+| `bb_copy_upload_file()` | `bb_copy_upload_file(string $oldFilename): ?string` |
+| `bb_find_orphan_uploads()` | `bb_find_orphan_uploads(PDO $pdo): array` |
+| `bb_cleanup_orphan_uploads()` | `bb_cleanup_orphan_uploads(PDO $pdo): int` |
 
 ### Email & notifications — `src/Helpers/Mail.php`, `src/Helpers/Notifications.php`
 
 | Function | Signature |
 |----------|-----------|
 | `send_email()` | `send_email($to, $subject, $body): bool` |
+| `queue_email()` | `queue_email($to, $subject, $body): bool` (inserts into `email_queue`; falls back to direct send if queue is unavailable) |
+| `process_email_queue()` | `process_email_queue(int $limit = 5): int` |
+| `bb_schedule_email_queue_processing()` | `bb_schedule_email_queue_processing(int $limit = 5): void` (shutdown hook, uses `fastcgi_finish_request()` when available) |
 | `notify_thread_reply()` | `notify_thread_reply($thread, int $authorId, string $content): void` |
 | `notify_admin_new_user()` | `notify_admin_new_user($username, $email = ''): bool` |
 | `notify_mentioned_users()` | `notify_mentioned_users($pdo, $content, $threadId, $threadTitle, $authorName, int $authorId = 0): int` |
@@ -164,9 +202,13 @@ and asks the plugin hooks for `followers`. If no plugin answers, `followers` and
 | `notification_label()` | `notification_label(array $n): string` |
 
 `notify_thread_reply()` creates in-app notifications for the thread author and
-all watchers (and emails them when `email_notifications` is enabled).
-`notify_mentioned_users()` creates in-app mention notifications and emails them;
-it skips the author and ignores addresses like `foo@bar`.
+all watchers (and queues emails when `email_notifications` is enabled). Both
+`notify_thread_reply()` and `notify_mentioned_users()` check
+`bb_can_view_thread()` for every recipient and skip users who cannot see the
+thread; mentions also skip the author and ignore addresses like `foo@bar`.
+`bb_prune_thread_notifications()` removes stale reply/mention notifications
+after visibility/status changes. `bb_notification_thread_context()` loads a
+thread with author profile visibility for these checks.
 
 `create_notification()` is the core notification adapter. Use it for new
 notifications instead of inserting into `notifications` directly; it emits the
@@ -332,8 +374,15 @@ typed getters `string()`, `int()`, `bool()`, `email()` and `enum()`
 ## 9. UpdateManager — `lib/UpdateManager.php`
 
 `setVersion()`, `getVersion()`, `recordCheck()`, `getAvailableUpdate()`,
-`checkAll()`, `applyUpdate()`, `applyCoreUpdate()`, `applyExtensionUpdate()`,
-`getRemoteVersion()`, `getLockedExtensions()`, `preflight()`, `getCatalog()`.
+`checkAll()`, `applyUpdate()`, `applyCoreUpdate()`, `applyCoreUpdateFromZip()`,
+`applyExtensionUpdate()`, `getRemoteVersion()`, `getLockedExtensions()`,
+`preflight()`, `getCatalog()`.
+
+`applyCoreUpdate()` downloads the official release asset
+`bulletinbored-core.zip` plus `.sha256`, verifies the hash and package `VERSION`
+against the requested tag, and runs with an update lock, maintenance flag,
+database backup and post-copy verification. Raw tag source archives are not
+used for automatic updates.
 
 Prerelease handling: `setAllowPrerelease()`, `allowsPrerelease()`,
 `isPrerelease()` (static), and `isUpdateAllowed(string $installed, ?string $remote): bool`
@@ -346,9 +395,17 @@ Extension updates are **delegated** to the owning manager: `applyExtensionUpdate
 ## 10. Migrator — `lib/Migrator.php`
 
 `__construct(PDO $pdo, array $config)`, `addPath()`, `addPluginPaths()`,
-`ensureMigrationsTable()`, `getAllMigrations()`, `getRanMigrations()`,
-`getPending()`, `getNextBatch()`, `getLastBatch()`, `getMigrationsByBatch()`,
-`getBatchFor()`, `runUp()`, `runDown()`, `rollbackByName()`.
+`migrationsTableExists()`, `needsMigration()`, `ensureMigrationsTable()`,
+`getAllMigrations()`, `getRanMigrations()`, `getPending()`, `getNextBatch()`,
+`getLastBatch()`, `getMigrationsByBatch()`, `getBatchFor()`, `runUp()`,
+`runDown()`, `rollbackByName()`.
+
+`migrate()` has a cheap fast path (`migrationsTableExists()` + `needsMigration()`)
+so current schemas skip lock and file scanning; when work is pending it takes a
+blocking lock, re-checks pending migrations, and creates a best-effort database
+backup in `data/backups/` before executing. A migration class may override
+`useTransaction(PDO $pdo): bool` (returning `false` for the SQLite table-rebuild
+migration, which manages `PRAGMA foreign_keys` and its own transaction).
 
 Recovery API (`lib/Migrator.php:320-359,459-505`):
 `getInterruptedMigrations()`, `isInterrupted(string $name)`,
@@ -372,7 +429,7 @@ Database-backed verification for endpoints that bypass `src/bootstrap.php`
 account, a stale `session_version` (role/status/password changed), a current
 role other than `admin`, and banned or still-suspended accounts. `api/install.php`
 uses both methods, requires a CSRF token and is rate-limited to 20 requests per
-hour (`api/install.php:44-67`).
+hour (`api/install.php`).
 
 ## 12. Application state (`App`) — `src/App.php`
 
@@ -436,3 +493,96 @@ function myplugin_init() {
   token and is rate-limited to 20 requests per hour.
 - `PluginManager` was split into traits; all previously public methods remain
   available through the facade.
+
+
+## 15. ConfigManager (`lib/ConfigManager.php`)
+
+Locked, atomic persistence for `config.json` and JSON metadata:
+
+| Method | Signature |
+|--------|-----------|
+| `path()` | `path(): string` |
+| `read()` | `read(): array` |
+| `save()` | `save(array $config): bool` |
+| `update()` | `update(callable $mutator): bool` (holds `flock(LOCK_EX)` across read-modify-write; callback may return `false` to abort or an array to replace) |
+| `writeJson()` | `writeJson(string $path, array $data, int $mode = 0644): bool` |
+
+All admin configuration writes and JSON metadata updates use `ConfigManager` +
+`AtomicFile`; a failed write is reported instead of silently claiming success.
+`save()`/`update()` also sync `App::getInstance()->config` and `$GLOBALS['config']`.
+
+## 16. CatalogResolver (`lib/CatalogResolver.php`)
+
+Single installation-resolution service used by admin catalog/plugin/theme pages
+and `api/install.php`:
+
+| Function | Signature |
+|----------|-----------|
+| `bb_catalog_load()` | `bb_catalog_load(?array $catalog = null): array` |
+| `bb_catalog_find()` | `bb_catalog_find(string $type, string $name, ?array $catalog = null): ?array` |
+| `bb_catalog_item_installable()` | `bb_catalog_item_installable(array $item, bool $catalogOnly): bool` |
+| `bb_catalog_validate_tag()` | `bb_catalog_validate_tag(?string $tag): ?string` |
+| `bb_install_catalog_extension()` | `bb_install_catalog_extension(string $type, string $name, bool $catalogOnly, ?string $requestedTag = null, ?string $fallbackRepo = null, ?array $catalog = null): array` |
+| `bb_installed_record_save()` | `bb_installed_record_save(string $type, string $name, string $repo, string $version): bool` |
+
+Repository URLs are read from the verified catalog; a client-supplied `repo`
+cannot override a catalog entry. In catalog-only mode entries must be
+`official: true` and not `third_party`. Tags are validated and repository
+download helpers do not fall back to `main`/`master` when a requested tag fails.
+
+## 17. Totp (`lib/Totp.php`)
+
+Dependency-free RFC 6238 TOTP (SHA-1, 30 s step, 6 digits):
+
+| Method | Signature |
+|--------|-----------|
+| `generateSecret()` | `generateSecret(int $bytes = 20): string` |
+| `base32Encode()` / `base32Decode()` | `(string): string` |
+| `code()` | `code(string $secret, ?int $timestamp = null, int $period = 30, int $digits = 6): string` |
+| `verify()` | `verify(string $secret, string $code, int $window = 1, int $period = 30): bool` |
+| `provisioningUri()` | `provisioningUri(string $secret, string $account, string $issuer = 'bulletinbored'): string` |
+
+Users enable optional 2FA from **Edit profile** (`totp_action=enable|disable`
+with current-password confirmation). When `users.totp_enabled = 1`, login
+requires a valid `totp_code` (the `auth_after_login` hook fires only after both
+password and TOTP succeed).
+
+## 18. Changes in 1.3.0 relevant to plugin authors
+
+- **Notifications/e-mail:** reply/mention recipients are filtered with
+  `bb_can_view_thread()`; visible recipients' e-mails go through the persistent
+  `email_queue` (`queue_email()`) instead of blocking on synchronous SMTP.
+  `bb_prune_thread_notifications()` is called after visibility/status changes.
+- **Local frontend assets:** core ships Bootstrap/Font Awesome/Sortable and
+  webfonts under `assets/vendor/`; the CSP no longer allows external CSS/font
+  CDNs (`style-src 'self'` + nonce, `font-src 'self' data:`). Plugins that need
+  external assets must serve them locally or extend CSP intentionally.
+- **CSRF:** tokens are issued into a per-form session pool and consumed once;
+  AJAX/JSON endpoints should send a token rendered with `csrf_field()` /
+  `generate_csrf_token()` and validate with `csrf_validate_token_value()`.
+- **Input:** `validate_input()`/`Request::sanitize()` no longer strip
+  backslashes; stored Markdown/code is preserved verbatim.
+- **Permissions:** admin handlers enforce specific permissions beyond
+  `admin.access`; moderation handlers accept the action-specific permission or
+  `moderation.manage`. Custom roles previously relying on `admin.access` alone
+  must be granted the specific management permissions. Unknown middleware names
+  deny with `403`.
+- **Independent thread flags:** `threads.is_sticky`/`threads.is_locked` can be
+  combined; use `bb_thread_is_locked()`, `bb_thread_is_sticky()` and
+  `bb_update_thread_flags()` instead of checking `status` directly.
+- **Moderation:** split/merge/copy/move preserve source content, post IDs,
+  nesting, attachments and effective visibility; merge expects
+  `target_thread_id`; split/copy inherit visibility; moderation refuses to
+  widen visibility. Attachment files are deleted with their rows and
+  `bb_cleanup_orphan_uploads()` / admin Diagnostics can remove stale files.
+- **Visibility:** unknown visibility values normalize to `private`; profile
+  visibility read errors fail closed; the visibility migration aborts instead of
+  leaving public defaults.
+- **Updates/packages:** core auto-updates require the release asset + SHA-256
+  match; manifest `checksums`/`files_sha256` entries are verified when present;
+  `plugin_verify_files`/`theme_verify_files` accept booleans and integers
+  consistently; catalog installs go through `CatalogResolver`.
+- **Safe mode:** `data/.safe_mode`, `"safe_mode": true`, or `?safemode=1` as a
+  verified admin boots without loading plugins.
+- **Localization:** new English keys in `lang/en.json` are mirrored in the
+  `bulletinbored/langs` repository across `en`, `it`, `de`, `fr` and `es`.

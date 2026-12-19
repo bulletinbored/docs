@@ -189,6 +189,8 @@ The update system is split across four classes:
 
 Extension installation paths (catalog, plugin/theme admin pages and `api/install.php`) resolve entries through `lib/CatalogResolver.php`. The resolver looks up the repository server-side in the verified catalog, enforces `allow_catalog_only` (`official: true` and not `third_party`), validates tags and never trusts a client-supplied repository URL when a catalog match exists.
 
+`UpdateManager::checkAll()` matches catalog items by type + name and resolves each extension through `resolveExtensionSource()`. Custom/local themes and plugins with no verified catalog/registry source are skipped entirely (stale cache entries are forgotten), so a custom theme based on `freshbored` is never offered an official theme update. The bundled `freshbored` theme is treated as part of the core package and is not offered separately. `UpdateFetcher` also keys cached versions by repository URL and ignores mirror entries whose recorded repository differs from the requested one. The admin Catalog page reconciles installed versions from the theme/plugin manifests on disk before comparing versions.
+
 ### API
 
 ```php

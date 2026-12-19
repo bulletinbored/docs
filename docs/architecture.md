@@ -244,7 +244,7 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   │   ├── users.php      # login, register, profile, password reset
 │   │   ├── content.php    # categories, search, download
 │   │   └── misc.php       # markdown preview, mention autocomplete
-├── tests/                 # Zero-dependency test suite (498 registered tests, about 2,000 assertions)
+├── tests/                 # Zero-dependency test suite (500 registered tests, about 2,000 assertions)
 │   ├── harness.php        # Test + TestSuite classes (the engine)
 │   ├── run.php            # CLI runner
 │   ├── DbQueryTest.php    # Query builder tests
@@ -263,6 +263,7 @@ $router->get('/post/{slug:[a-z0-9-]+}', $handler); // custom regex
 │   ├── CoreZipUpdateTest.php # Core ZIP update pipeline
 │   ├── UpgradeCompatibilityTest.php # Upgrade path compatibility
 │   ├── PluginRouterTest.php # Plugin route/middleware registration tests
+│   ├── AdminSurfaceCoverageTest.php # Admin page handler/view execution coverage
 │   └── RegressionFixesTest.php # 1.3.0 moderation, privacy, FK, update and 2FA regression tests
 ├── views/                 # Template files
 │   ├── header.php         # Shared frontend header/footer (loads theme CSS)

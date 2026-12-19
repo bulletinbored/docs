@@ -20,9 +20,9 @@ the router sends the response.
 | `src/actions/admin/users.php` | ~368 | Roles, user CRUD, ban/unban/suspend, disconnect. |
 | `src/actions/admin/categories.php` | ~84 | Category CRUD and ordering. |
 | `src/actions/admin/langs.php` | ~209 | Language management. |
-| `src/actions/admin/plugins.php` | ~114 | Plugin management, safe-mode toggle. |
-| `src/actions/admin/themes.php` | ~79 | Theme management. |
-| `src/actions/admin/catalog.php` | ~175 | Extension catalog (catalog-only via CatalogResolver). |
+| `src/actions/admin/plugins.php` | ~115 | Plugin management, safe-mode toggle. |
+| `src/actions/admin/themes.php` | ~80 | Theme management. |
+| `src/actions/admin/catalog.php` | ~190 | Extension catalog (catalog-only via CatalogResolver, disk manifest version reconciliation). |
 | `src/actions/admin/updates.php` | ~188 | Core/extension updates. |
 | `src/actions/admin/diagnostics.php` | ~100 | System diagnostics, orphan-upload preview/cleanup. |
 | `src/actions/posts.php` | ~42 | Posts dispatcher. |

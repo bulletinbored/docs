@@ -384,6 +384,15 @@ against the requested tag, and runs with an update lock, maintenance flag,
 database backup and post-copy verification. Raw tag source archives are not
 used for automatic updates.
 
+`checkAll()` scopes catalog lookups by type + name, resolves each extension
+through `resolveExtensionSource()` (catalog repository or verified
+`data/installed.json` registry), and skips custom/local themes and plugins with
+no trusted update source (calling `UpdateFetcher::forgetCachedVersion()` so stale
+cache entries disappear). The bundled `freshbored` theme is treated as part of
+the core package and never offered as a separate auto-update. `UpdateFetcher`
+keys cached versions by repository URL and ignores mirror entries whose
+repository differs from the requested one.
+
 Prerelease handling: `setAllowPrerelease()`, `allowsPrerelease()`,
 `isPrerelease()` (static), and `isUpdateAllowed(string $installed, ?string $remote): bool`
 (`lib/UpdateManager.php:41-95,241-307,802-836`). A prerelease is only offered

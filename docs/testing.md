@@ -58,6 +58,7 @@ tests/
 ├── bootstrap.php               # Test environment bootstrap (temp dirs, file-backed SQLite database, test mode)
 ├── run.php                     # CLI runner (--verbose, --list, --coverage, --min-coverage, --min-area-coverage)
 ├── ApiInstallAuthorizationTest.php # api/install.php authorization
+├── AdminSurfaceCoverageTest.php # Admin page handler/view execution coverage
 ├── AtomicFileTest.php          # Atomic metadata writes
 ├── AuthHardeningTest.php       # Auth hardening tests
 ├── AuthTest.php                # Auth, permissions, CSRF, AuthZ tests
@@ -437,10 +438,11 @@ function test_download_hidden_thread_guest_forbidden(): Test
 
 ## Test Count
 
-`php tests/run.php --list` currently reports **498 tests across 59 files** in this checkout. Run it to enumerate the registered tests and counts for your exact tree.
+`php tests/run.php --list` currently reports **500 tests across 60 files** in this checkout. Run it to enumerate the registered tests and counts for your exact tree.
 
 | File | Registered Tests |
 |---|---|
+| `AdminSurfaceCoverageTest.php` | 1 |
 | `ApiInstallAuthorizationTest.php` | 3 |
 | `AtomicFileTest.php` | 4 |
 | `AuthHardeningTest.php` | 8 |
@@ -476,7 +478,7 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `RateLimitTest.php` | 5 |
 | `RawSqlPolicyTest.php` | 1 |
 | `RegistrationTest.php` | 16 |
-| `RegressionFixesTest.php` | 10 |
+| `RegressionFixesTest.php` | 11 |
 | `ReleasePackageTest.php` | 3 |
 | `RendererTest.php` | 4 |
 | `ResponseTest.php` | 9 |
@@ -500,7 +502,7 @@ function test_download_hidden_thread_guest_forbidden(): Test
 | `UploadSecurityTest.php` | 14 |
 | `VersionConsistencyTest.php` | 1 |
 | `VisibilityTest.php` | 5 |
-| **Total** | **498** |
+| **Total** | **500** |
 
 Each test runs multiple assertions, so the assertion count is larger and depends on the environment. The exact number of registered tests also depends on whether `DatabaseMatrixTest.php` runs once (SQLite only) or again per service database. Run `php tests/run.php --list` to enumerate the registered tests for your checkout.
 
@@ -524,9 +526,12 @@ CLI suite skips because of the `BULLETIN_TEST_MODE` early return:
 lines) or **PCOV** (executed lines) when available, and otherwise a
 dependency-free report of which `src/` and `lib/` files the suite loaded.
 Coverage spans both trees. Source files that were never loaded during a run are
-now included in the denominator at 0% (using a token-based executable-line
-estimate) and marked `[not loaded]`, so untested subsystems are no longer
-invisible in the percentage. With a driver, `--min-coverage=N` fails the run
+now included in the denominator at 0% and marked `[not loaded]`, so untested
+subsystems are no longer invisible in the percentage; the estimate counts lines
+with executable statements (statement-terminator lines), calibrated against
+Xdebug's loaded-file totals. `AdminSurfaceCoverageTest` executes the admin page
+handlers through their real views (using temporary plugin/theme/update
+fixtures) so that larger share of the admin surface is counted. With a driver, `--min-coverage=N` fails the run
 when overall line coverage is below the threshold and `--min-area-coverage=N`
 fails it when a critical area (authentication and sessions, authorization,
 updates, packages and extensions, migrations and install) drops below its
